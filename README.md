@@ -6,6 +6,7 @@ Jeder Fix liegt in einem eigenen Ordner mit README (Problem, Ursache, Installati
 | Ordner | Gerät | Problem |
 |---|---|---|
 | [nbook-hx-ec-fan-wake](nbook-hx-ec-fan-wake/) | Nbook HX (Platine EM_APX938_V2.0, Ryzen 9 6900HX) | Lüfter regeln nach Modern Standby / Ruhezustand nicht mehr hoch (CPU bis ~100 °C) |
+| [nbook-hx-refresh-rate-power](nbook-hx-refresh-rate-power/) | Nbook HX (Platine EM_APX938_V2.0, Ryzen 9 6900HX) | Bildwiederholrate springt nach Neustart/Standby zurück; Fix setzt 60 Hz auf Akku, 165 Hz am Netz |
 
 > **Hinweis:** Die Fixes greifen teils direkt auf Hardware (Embedded Controller) zu. Sie sind für genau die
 > genannten Geräte und Firmware-Stände getestet. Auf anderen Geräten nicht ungeprüft verwenden.

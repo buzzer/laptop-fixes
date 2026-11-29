@@ -1,0 +1,24 @@
+2026-11-29 15:02:47  Anmeldung    t+ 0s Akku: 2560x1440 Ist 60 Hz, Soll 60 Hz -> ok
+2026-11-29 15:02:52  Anmeldung    t+ 5s Akku: 2560x1440 Ist 60 Hz, Soll 60 Hz -> ok
+2026-11-29 15:03:07  Anmeldung    t+20s Akku: 2560x1440 Ist 60 Hz, Soll 60 Hz -> ok
+2026-11-29 15:04:58  Stromquelle-KP105 t+ 0s Netz: 2560x1440 Ist 60 Hz, Soll 165 Hz -> GESETZT (OK), jetzt 165 Hz
+2026-11-29 15:05:02  Stromquelle-KP105 t+ 5s Netz: 2560x1440 Ist 165 Hz, Soll 165 Hz -> ok
+2026-11-29 15:05:17  Stromquelle-KP105 t+20s Netz: 2560x1440 Ist 165 Hz, Soll 165 Hz -> ok
+2026-11-29 15:06:04  Stromquelle-KP105 t+ 0s Akku: 2560x1440 Ist 165 Hz, Soll 60 Hz -> GESETZT (OK), jetzt 60 Hz
+2026-11-29 15:06:08  Stromquelle-KP105 t+ 5s Akku: 2560x1440 Ist 60 Hz, Soll 60 Hz -> ok
+2026-11-29 15:06:23  Stromquelle-KP105 t+20s Akku: 2560x1440 Ist 60 Hz, Soll 60 Hz -> ok
+2026-11-29 15:07:57  Aufwachen-PT1 t+ 0s Akku: 2560x1440 Ist 60 Hz, Soll 60 Hz -> ok
+2026-11-29 15:08:02  Aufwachen-PT1 t+ 5s Akku: 2560x1440 Ist 60 Hz, Soll 60 Hz -> ok
+2026-11-29 15:08:17  Aufwachen-PT1 t+20s Akku: 2560x1440 Ist 60 Hz, Soll 60 Hz -> ok
+2026-11-29 15:08:17  Aufwachen-KP507 t+ 0s Akku: 2560x1440 Ist 60 Hz, Soll 60 Hz -> ok
+2026-11-29 15:08:17  Entsperren   t+ 0s Akku: 2560x1440 Ist 60 Hz, Soll 60 Hz -> ok
+2026-11-29 15:08:46  Stromquelle-KP105 t+ 0s Netz: 2560x1440 Ist 60 Hz, Soll 165 Hz -> GESETZT (OK), jetzt 165 Hz
+2026-11-29 15:08:50  Stromquelle-KP105 t+ 5s Netz: 2560x1440 Ist 165 Hz, Soll 165 Hz -> ok
+2026-11-29 15:09:06  Stromquelle-KP105 t+20s Akku: 2560x1440 Ist 165 Hz, Soll 60 Hz -> GESETZT (OK), jetzt 60 Hz
+2026-11-29 15:09:07  Stromquelle-KP105 t+ 0s Akku: 2560x1440 Ist 60 Hz, Soll 60 Hz -> ok
+2026-11-29 15:09:12  Stromquelle-KP105 t+ 5s Akku: 2560x1440 Ist 60 Hz, Soll 60 Hz -> ok
+2026-11-29 15:09:27  Stromquelle-KP105 t+20s Akku: 2560x1440 Ist 60 Hz, Soll 60 Hz -> ok
+2026-11-29 15:10:07  Entsperren   t+ 0s Akku: 2560x1440 Ist 60 Hz, Soll 60 Hz -> ok
+2026-11-29 15:10:12  Entsperren   t+ 5s Akku: 2560x1440 Ist 60 Hz, Soll 60 Hz -> ok
+2026-11-29 15:10:27  Entsperren   t+20s Akku: 2560x1440 Ist 60 Hz, Soll 60 Hz -> ok
+2026-11-29 15:10:27  Anmeldung    t+ 0s Akku: 2560x1440 Ist 60 Hz, Soll 60 Hz -> ok
