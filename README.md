@@ -9,3 +9,6 @@ Jeder Fix liegt in einem eigenen Ordner mit README (Problem, Ursache, Installati
 
 > **Hinweis:** Die Fixes greifen teils direkt auf Hardware (Embedded Controller) zu. Sie sind für genau die
 > genannten Geräte und Firmware-Stände getestet. Auf anderen Geräten nicht ungeprüft verwenden.
+
+## Lizenz
+[MIT](LICENSE). Nutzung auf eigenes Risiko, ohne Gewähr.
