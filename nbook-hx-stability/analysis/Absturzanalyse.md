@@ -253,3 +253,8 @@
 ## Nachtrag 29.11.2026: SSD-Energiesparzustände ohne Wirkung
 - Nach dem Abschalten von APST (28.11. 20:08) weiter Storport 557 "IO took more than 30000 ms": 28.11. 22:36 (Aufwachen aus dem Ruhezustand), 29.11. 12:21, 12:36, 14:04, 14:38, 15:07. In 7 Tagen insgesamt 78 Ereignisse.
 - Bewertung: APST ist nicht die Ursache der SSD-Hänger. Ursache offen (SSD-Firmware, Controller oder Plattform).
+
+## Korrektur 29.11.2026: Storport 557 ist ein Messartefakt
+- `RequestDuration_ms = 0`, die angebliche Wartezeit entspricht in 25 von 34 Fällen der Zeit seit dem letzten Aufwachen (bis 20,6 h). Die übrigen haben unplausible Bearbeitungszeiten (bis 19,8 h). Keine echten SSD-Hänger.
+- APST ist laut NVMe Get Features 0x0C wirklich aus. WHEA-PCIe-Fehler betreffen den WLAN-Port 0:2.2, nicht die SSD (0:2.4).
+- Details: [SSD-Haenger.md](SSD-Haenger.md).

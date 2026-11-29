@@ -11,7 +11,7 @@
 1. **Harte Resets ohne Bluescreen** (Kernel-Power 41, Bugcheck 0) unter GPU-Last: Google Meet, vor allem LM Studio mit
    GPU-Schichten (Vulkan, llama.cpp). Kein Speicherabbild.
 2. **Bluescreens 0x133 DPC_WATCHDOG_VIOLATION**, einmal beim Aufwachen aus dem Modern Standby, außerdem 0x20001 HYPERVISOR_ERROR.
-3. **Einfrieren** (Maus steht, Dienste hängen) ohne besondere Last, danach Dateisystemfehler.
+3. **Einfrieren** (Maus steht, Dienste hängen) kurz nach einem harten Reset, danach Dateisystemfehler.
 4. **Lüfter regeln nach dem Aufwachen nicht hoch** (Modern Standby und Ruhezustand), CPU bis 100 °C.
    Dafür gibt es einen eigenen Fix: [../nbook-hx-ec-fan-wake](../nbook-hx-ec-fan-wake/).
 5. Nach einem Absturz einmal BitLocker-Wiederherstellung, weil das TPM nicht erreichbar war (Kaltstart half).
@@ -21,7 +21,8 @@
 |---|---|---|
 | **GPU-Hänger** der Radeon 680M unter Vulkan-Rechenlast | 10 LiveKernelReports `WATCHDOG-*.dmp` (24.–26.11.), davon 3 ausgewertet: alle **0x141 VIDEO_ENGINE_TIMEOUT_DETECTED**, Modul `amdkmdag.sys` (Treiber 26.8.1 und 26.10.1), einer davon mit `TdrDelay = 60`. Die harten Resets folgen jeweils auf LM-Studio-Ladevorgänge mit GPU-Schichten, am Netz und auf Akku, mit/ohne CPU-Boost, bei 48–80 °C | **Hauptursache der harten Resets.** Hardware/Firmware von GPU bzw. SoC, nicht per Einstellung behebbar |
 | **GPIO-Interrupt-Sturm** beim Aufwachen | Kernel-Abbild 26.11.: 0x133 (Arg1 = 1, kumulativ), Stack `ACPI` → `amdgpio2.sys` 2.2.0.137 → `msgpioclx` | Ursache des Bluescreens beim Aufwachen. Maßnahmen: GPIO-Treiber 2.2.0.136, Slate-Indikator aus |
-| **SSD hängt > 30 s** | Storport 557 „IO took more than 30000 ms“ / 554 mehrfach seit 26.11. (78 Ereignisse in 7 Tagen); danach Registrierungs-Schreibfehler (Kernel-General 6) und NTFS 55 | Ursache des Einfrierens. SMART und Kurztest fehlerfrei, Temperatur nie über 90 °C. APST aus half nicht → **offen** (SSD-Firmware, Controller oder Plattform). Datensicherung, Dateisystemprüfung und ggf. SSD-Tausch |
+| ~~SSD hängt > 30 s~~ | Storport 557 „IO took more than 30000 ms“ / 554 mehrfach | **Überholt (29.11.):** `RequestDuration_ms = 0`, die angebliche Wartezeit entspricht in 25 von 34 Fällen exakt der Zeit seit dem Aufwachen (bis 20,6 h) → Messartefakt nach Ruhezustand/Standby, kein SSD-Hänger. SMART und Kurztest fehlerfrei. Details: [analysis/SSD-Haenger.md](analysis/SSD-Haenger.md) |
+| Einfrieren 28.11. 19:35 | Dienste hängen, Registrierungs-Schreibfehler (Kernel-General 6), NTFS 55, 4 min nach einem harten Reset | Ursache offen, wahrscheinlich Folge des harten Resets. `chkdsk C: /scan` empfohlen |
 | Lüfterregelung nach dem Aufwachen | EC friert Lüfterkurve ein | siehe [../nbook-hx-ec-fan-wake](../nbook-hx-ec-fan-wake/) |
 
 Ausgeschlossen bzw. unwahrscheinlich: Netzteil (Absturz auch auf Akku), Überhitzung (Abstürze bei 48–80 °C), CPU-Boost,
@@ -39,7 +40,7 @@ Status: **wirksam** = Ursache belegt und behoben · **Test** = plausibel, Wirkun
 | `AmdUpdateTasks` | ja | Aufgaben „AMD Install Manager - Check For Updates“ und „AMDInstallLauncher“ deaktivieren | „Check For Updates“ hat am 18.11. den Chipsatz 8.09.28.1124 nachinstalliert (MicroPEP-Fehler 1308). „AMDInstallLauncher“ wird von AMD Software bei jedem Aufwachen neu angelegt, hat keinen Auslöser und ist harmlos | wirksam |
 | `GpioDriver` | ja | AMD-GPIO-Treiber **2.2.0.136** behalten, neuere `amdgpio2`-Pakete sichern und aus dem Treiberspeicher entfernen | 0x133 beim Aufwachen im GPIO-Pfad mit 2.2.0.137 | Test |
 | `SlateIndicator` | ja | „GPIO-Laptop/Slate-Indikatortreiber“ (`ACPI\INT33D3`) mit `pnputil /disable-device /force` deaktivieren | Hängt am GPIO-Controller, löste Sitzungswechsel „InputAccelerometer“ aus. Kein automatischer Tablet-Modus mehr | Test |
-| `NvmeApst` | nein | Versteckte Energieoptionen „Primary/Secondary NVMe Idle Timeout“ und „… Power State Transition Latency Tolerance“ = 0 | SSD-Hänger > 30 s, tiefe Zustände PS3/PS4 (bis 45 ms Aufwachzeit) des MAXIO-Controllers. Storport 557 trat danach weiter auf (28.11. 22:36, 29.11. 12:21–15:07) | **nicht wirksam** |
+| `NvmeApst` | nein | Versteckte Energieoptionen „Primary/Secondary NVMe Idle Timeout“ und „… Power State Transition Latency Tolerance“ = 0 | Gedacht gegen vermutete SSD-Hänger. APST ist danach laut Get Features 0x0C wirklich aus, Storport 557 kam trotzdem, weil es ein Messartefakt ist | **nicht nötig** |
 | `Inpoutx64` | ja | Treiberdienst `inpoutx64` auf *deaktiviert* | Bekannt verwundbarer Port-/Speicher-Treiber. Der EC Wake Fix startet ihn nur kurz selbst | wirksam (Sicherheit) |
 | `RodeConnect` | nein | Virtuelles Audiogerät von RØDE Connect deaktivieren | Kernel-Audiotreiber von 2022, Verdacht bei Abstürzen im Meet-Call (nicht bestätigt). USB-Mikrofon funktioniert weiter | Test |
 | `TdrDelay` | nein | `TdrDelay = TdrDdiDelay = 60` | Sollte zu lange GPU-Rechenaufträge zulassen. GPU-Hänger trat trotzdem auf, bei echtem Hänger friert das Bild bis 60 s ein | **nicht wirksam** |
@@ -56,7 +57,7 @@ Damit gab es im ganzen Zeitraum keinen einzigen Absturz. Mit GPU-Schichten ist e
 | CPU-Boost aus (max. Prozessorzustand 99 %) | Absturz trotzdem, zurück auf 100 % |
 | PCIe-Verbindungszustand-Energieverwaltung und USB-Energiesparen aus | nicht gezielt getestet, auf Wunsch zurückgesetzt |
 | TDR 60 s | GPU-Hänger 0x141 trotzdem (> 60 s) |
-| SSD-Energiesparzustände (APST) aus | SSD-Hänger (Storport 557) traten weiter auf |
+| SSD-Energiesparzustände (APST) aus | Storport 557 trat weiter auf, war aber ohnehin ein Messartefakt nach dem Aufwachen |
 | Akkubetrieb statt Netzteil | Absturz 2–6 s nach Lastbeginn → Netzteil ausgeschlossen |
 | Windows-Energiemodus umschalten nach dem Aufwachen | Lüfter liefen nicht wieder an |
 
@@ -111,6 +112,8 @@ powershell -ExecutionPolicy Bypass -File .\uninstall.ps1 -RemoveState    # zusä
 | `hwinfo-tail.ps1` | Letzte Messwerte und Maxima eines HWiNFO-CSV-Logs (Temperaturen, Leistung, Drosselung, Akku) |
 | `lmstudio-gpu-loads.ps1` | LM-Studio-Ladevorgänge mit GPU-Schichten und Kontext aus `main.log`, zum Abgleich mit Absturzzeiten |
 | `analyze-dump.ps1` | WinDbg-Auswertung eines Abbilds; bei 0x141/0x116/0x117 Auflösung des verantwortlichen Treibers über Arg2 |
+| `nvme-power-state.ps1` | Fragt die SSD direkt ab (NVMe Get Features): APST an/aus und aktueller Energiezustand |
+| `storport-wait-vs-resume.ps1` | Prüft Storport-557-Meldungen gegen das letzte Aufwachen und markiert Messartefakte |
 
 SSD-Zustand: `smartctl -x /dev/sda` und Kurztest `smartctl -t short /dev/sda`, Ergebnis mit `smartctl -l selftest /dev/sda` (als Administrator).
 
@@ -119,8 +122,8 @@ SSD-Zustand: `smartctl -x /dev/sda` und Kurztest `smartctl -t short /dev/sda`, E
   Falls Windows nicht startet: abgesicherter Modus über die Windows-Wiederherstellung, dann `uninstall.ps1` bzw.
   im Geräte-Manager „GPIO-Laptop/Slate-Indikatortreiber“ wieder aktivieren.
 - `NvmeApst` (optional) erhöht den Stromverbrauch der SSD im Leerlauf etwas (kürzere Akkulaufzeit).
-- Die SSD-Hänger sind nicht behoben. Wichtige Daten regelmäßig sichern; NTFS meldete am 28.11. eine Beschädigung auf C:
-  (`chkdsk C: /scan`, bei Bedarf `chkdsk C: /f` mit Neustart).
+- Harte Resets können das Dateisystem beschädigen. NTFS meldete am 28.11. eine Beschädigung auf C:
+  (`chkdsk C: /scan`, bei Bedarf `chkdsk C: /f` mit Neustart). Wichtige Daten regelmäßig sichern.
 - `uninstall.ps1` stellt nur Werte wieder her, die `apply.ps1` auf diesem Gerät gespeichert hat.
 - Die GPU-Hänger behebt keine dieser Maßnahmen. Bei LM Studio mit GPU-Schichten bleiben harte Resets möglich (Datenverlust).
 - Nur für dieses Gerät mit diesem BIOS und diesen Treiberständen getestet.

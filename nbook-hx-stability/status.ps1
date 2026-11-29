@@ -28,7 +28,7 @@ Row 'inpoutx64 Starttyp' ($(if ($null -ne $inp) { "Start=$inp" } else { 'nicht i
 '', '== Optionale Massnahmen =='
 $sub = '0012ee47-9041-4b5d-9b77-535fba8b1442'
 foreach ($g in 'd639518a-e56d-4345-8af2-b9f32fb26109', 'd3d55efd-c1ff-424e-9dc3-441be7833010', 'fc95af4d-40e7-4b6d-835a-56d131dbc80e', 'dbc9e238-6de9-49e3-92cd-8c2b4946b472') {
-    Row "NVMe APST $($g.Substring(0,8)) (n. wirksam)" (Get-PowerValue $sub $g) 'Netz=0 Akku=0'
+    Row "NVMe APST $($g.Substring(0,8)) (nicht noetig)" (Get-PowerValue $sub $g) 'Netz=0 Akku=0'
 }
 $rode = Get-PnpDevice | Where-Object { $_.Service -eq 'RODEConnect_VirtualAudio' } | Select-Object -First 1
 Row 'RODE Connect Virtual Audio' ($(if ($rode) { [string]$rode.Problem } else { 'nicht vorhanden' })) 'CM_PROB_DISABLED'

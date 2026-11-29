@@ -121,7 +121,7 @@ foreach ($m in $Measures) {
         'NvmeApst' {
             # Optional: stop the NVMe SSD (MAXIO controller) from entering deep idle states PS3/PS4 on its own.
             # Background: Storport 557 "IO took more than 30000 ms" -> system freezes, registry flush errors, NTFS 55.
-            # NOT effective here: Storport 557 still occurred afterwards (28.11. 22:36, 29.11. 12:21-15:07).
+            # NOT needed here: the Storport 557 events turned out to be resume artifacts (analysis/SSD-Haenger.md).
             $orig = @{}
             foreach ($name in $NvmeSettings.Keys) {
                 $g = $NvmeSettings[$name]; $v = Get-PowerValue $SUB_DISK $g
