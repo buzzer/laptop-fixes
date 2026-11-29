@@ -19,6 +19,12 @@ function Row([string]$name, [string]$state, [string]$want, [string]$measure, [ob
 function Head([string]$line) { if (-not $AsJson) { $line } }
 # Diagnostic lines: printed in text mode, collected into "Diagnostics" in JSON mode.
 function Emit([string]$line) { if ($AsJson) { $diag.Add($line) } else { $line } }
+# Last log lines as plain strings. Lines from Get-Content carry provider note properties
+# (PSPath, PSDrive, PSProvider ...) that make ConvertTo-Json take half a minute; -join/-split drops them.
+function Get-LogTail([string]$path, [int]$count) {
+    $l = @(Get-Content $path -Tail $count -Encoding UTF8)
+    if ($l.Count -gt 0) { ($l -join "`n") -split "`n" }
+}
 
 $logFile = Join-Path $env:LOCALAPPDATA 'NbookHxRefreshRate\refresh-rate.log'
 $tasks = @(Get-ScheduledTask -TaskPath '\NbookHxRefreshRate\')
@@ -64,5 +70,5 @@ $principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.
         Details = @($r | Select-Object Name, Current, Target, Ok); Params = @{ AcHz = "$ac"; DcHz = [int]$dc }
     })
     Info = @($rows | Where-Object { -not $_.Measure } | Select-Object Name, Current, Target, Ok)
-    Diagnostics = $diag.ToArray(); Log = @(Get-Content $logFile -Tail 30 -Encoding UTF8)
+    Diagnostics = $diag.ToArray(); Log = @(Get-LogTail $logFile 30)
 } | ConvertTo-Json -Depth 6
