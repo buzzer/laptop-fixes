@@ -26,6 +26,20 @@ if (-not $NoShow -and -not $principal.IsInRole([Security.Principal.WindowsBuiltI
 
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
 
+# Native helpers: dark title bar (DWM) and the taskbar identity of this process.
+if (-not ('NbookHxNative' -as [type])) {
+    try {
+        Add-Type -Namespace '' -Name NbookHxNative -MemberDefinition @'
+[DllImport("dwmapi.dll")] public static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
+[DllImport("shell32.dll", CharSet = CharSet.Unicode)] public static extern int SetCurrentProcessExplicitAppUserModelID(string appId);
+'@
+    } catch { }
+}
+# Same AppUserModelID as the Start menu shortcut (install-shortcut.ps1): the taskbar then shows the window under the
+# pinned app icon instead of a separate PowerShell button. Must be set before the first window is created.
+$AppId = 'NbookHx.Control'
+if (-not $NoShow -and ('NbookHxNative' -as [type])) { [void][NbookHxNative]::SetCurrentProcessExplicitAppUserModelID($AppId) }
+
 # The window runs from a hidden console: show every unexpected error instead of disappearing silently.
 trap {
     $msg = "Unerwarteter Fehler:`n$($_.Exception.Message)`n$($_.InvocationInfo.PositionMessage)"
@@ -324,12 +338,12 @@ function global:Get-AccentColor {
 }
 function global:Set-TitleBar {
     $win = $global:App.Win
-    if (-not $win -or -not ('NbookHxDwm' -as [type])) { return }
+    if (-not $win -or -not ('NbookHxNative' -as [type])) { return }
     $h = (New-Object System.Windows.Interop.WindowInteropHelper $win).Handle
     if ($h -eq [IntPtr]::Zero) { return }
     $v = [int][bool]$global:App.Dark
     # DWMWA_USE_IMMERSIVE_DARK_MODE: 20 since Windows 10 20H1, 19 before
-    if ([NbookHxDwm]::DwmSetWindowAttribute($h, 20, [ref]$v, 4) -ne 0) { [void][NbookHxDwm]::DwmSetWindowAttribute($h, 19, [ref]$v, 4) }
+    if ([NbookHxNative]::DwmSetWindowAttribute($h, 20, [ref]$v, 4) -ne 0) { [void][NbookHxNative]::DwmSetWindowAttribute($h, 19, [ref]$v, 4) }
 }
 function global:Set-Theme([bool]$dark) {
     $pal = if ($dark) { $global:App.Palettes.dark } else { $global:App.Palettes.light }
@@ -643,12 +657,11 @@ foreach ($n in $names) { $global:App.Ctl[$n] = $win.FindName($n) }
 $missing = @($names | Where-Object { $null -eq $global:App.Ctl[$_] })
 if ($missing) { throw "XAML-Elemente fehlen: $($missing -join ', ')" }
 
+# Window icon (also used by the Alt+Tab switcher); the taskbar takes it from the shortcut, see install-shortcut.ps1.
+$iconFile = Join-Path $PSScriptRoot 'NbookHxControl.ico'
+if (Test-Path $iconFile) { $win.Icon = [System.Windows.Media.Imaging.BitmapFrame]::Create([Uri]$iconFile) }
+
 # Theme: explicit choice or the Windows app mode. Dark title bar via DWM (ignored on systems without it).
-if (-not ('NbookHxDwm' -as [type])) {
-    try {
-        Add-Type -Namespace '' -Name NbookHxDwm -MemberDefinition '[DllImport("dwmapi.dll")] public static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);'
-    } catch { }
-}
 Set-Theme $(if ($Theme -eq 'auto') { Test-SystemDark } else { $Theme -eq 'dark' })
 $win.Add_SourceInitialized({ Set-TitleBar })
 

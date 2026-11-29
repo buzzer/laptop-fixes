@@ -14,6 +14,19 @@ Empfehlung: Das Repo auf ein lokales Windows-Laufwerk klonen (z. B. `C:\Tools\la
 
 Voraussetzung: Windows PowerShell 5.1 (in Windows enthalten). Kein Build, keine Installation.
 
+### Startmenü und Taskleiste
+Einmal im lokalen Klon ausführen (ohne Administratorrechte):
+```powershell
+powershell -ExecutionPolicy Bypass -File .\install-shortcut.ps1
+```
+Das legt im Startmenü die Verknüpfung „Nbook HX Control“ mit eigenem Symbol an. Sie startet die App direkt als
+Administrator (eine UAC-Abfrage) und ohne kurz aufblitzendes Konsolenfenster. Anheften: Start → „Nbook HX Control“ →
+Rechtsklick → „An Taskleiste anheften“. Windows erlaubt das Anheften nur von Hand.
+
+Verknüpfung und App haben dieselbe AppUserModelID (`NbookHx.Control`). Dadurch erscheint das laufende Fenster unter dem
+angehefteten Symbol und nicht als eigenes PowerShell-Symbol. Wird der Klon verschoben, das Skript erneut ausführen.
+Entfernen: `install-shortcut.ps1 -Remove`, dann das Symbol per Rechtsklick von der Taskleiste lösen.
+
 ## Bedienung
 - **Farbpunkt je Maßnahme:**
   grün = aktiv, grau = nicht aktiv, hellgrau = Gerät/Treiber/Aufgabe nicht vorhanden, gelb = geändert, wirkt erst nach Neustart.
@@ -57,6 +70,7 @@ Markierung verschwindet von selbst.
 
 ## Technik
 - Eine Datei `NbookHxControl.ps1` (Windows PowerShell 5.1 + WPF), gespeichert als UTF-8 mit BOM.
+- Symbol `NbookHxControl.ico` (16–256 px), erzeugt mit `tools\make-icon.ps1` (WPF-Zeichnung, ohne externe Werkzeuge).
 - Die App enthält keine eigene Prüf- oder Schaltlogik. Sie ruft nur die Skripte der Fixes auf:
   Status über `status.ps1 -AsJson` (alle vier parallel), Einschalten über `apply.ps1 -Measures X` bzw. `install.ps1`,
   Ausschalten über `uninstall.ps1 [-Measures X]`. Alle `status.ps1` haben den Schalter `-AsJson`.
