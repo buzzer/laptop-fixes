@@ -21,6 +21,8 @@ if (-not (Test-Path $stateFile)) { throw "Keine Ausgangswerte gefunden ($stateFi
 $s = Get-Content $stateFile -Raw | ConvertFrom-Json
 function Has([string]$n) { $null -ne $s.PSObject.Properties[$n] }
 function Say([string]$m) { Write-Host ("[{0}] {1}" -f (Get-Date -Format 'HH:mm:ss'), $m) }
+$pending = @()   # measure ids changed in this run that need a reboot
+$bootId = (Get-CimInstance Win32_OperatingSystem).LastBootUpTime.ToString('yyyyMMddHHmmss')
 function Set-PowerValue([string]$sub, [string]$setting, [long]$ac, [long]$dc) {
     & powercfg /setacvalueindex SCHEME_CURRENT $sub $setting $ac
     & powercfg /setdcvalueindex SCHEME_CURRENT $sub $setting $dc
@@ -32,7 +34,7 @@ foreach ($m in $Measures) {
         'CrashDump' {
             if (Has 'CrashDumpEnabled') {
                 $v = [int]$s.CrashDumpEnabled
-                if ($PSCmdlet.ShouldProcess('CrashDumpEnabled', "-> $v")) { Set-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\CrashControl' -Name CrashDumpEnabled -Value $v -Type DWord; Say "CrashDumpEnabled -> $v" }
+                if ($PSCmdlet.ShouldProcess('CrashDumpEnabled', "-> $v")) { Set-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\CrashControl' -Name CrashDumpEnabled -Value $v -Type DWord; Say "CrashDumpEnabled -> $v"; $pending += 'CrashDump' }
             }
         }
         'AmdUpdateTasks' {
@@ -48,14 +50,14 @@ foreach ($m in $Measures) {
             if (Has 'GpioRemoved') {
                 foreach ($d in @($s.GpioRemoved)) {
                     if ($d -and (Test-Path $d.Inf) -and $PSCmdlet.ShouldProcess($d.Inf, 'pnputil /add-driver /install')) {
-                        & pnputil /add-driver $d.Inf /install | Out-Null; Say "amdgpio2 $($d.Version) wieder installiert (Neustart noetig)."
+                        & pnputil /add-driver $d.Inf /install | Out-Null; Say "amdgpio2 $($d.Version) wieder installiert (Neustart noetig)."; $pending += 'GpioDriver'
                     }
                 }
             }
         }
         'SlateIndicator' {
             if ((Has 'SlateIndicator') -and -not $s.SlateIndicator.WasDisabled) {
-                if ($PSCmdlet.ShouldProcess($s.SlateIndicator.InstanceId, 'pnputil /enable-device')) { & pnputil /enable-device $s.SlateIndicator.InstanceId | Out-Null; Say 'Slate-Indikator aktiviert (Neustart noetig).' }
+                if ($PSCmdlet.ShouldProcess($s.SlateIndicator.InstanceId, 'pnputil /enable-device')) { & pnputil /enable-device $s.SlateIndicator.InstanceId | Out-Null; Say 'Slate-Indikator aktiviert (Neustart noetig).'; $pending += 'SlateIndicator' }
             }
         }
         'NvmeApst' {
@@ -84,7 +86,7 @@ foreach ($m in $Measures) {
                         $v = $s.TdrDelay.$n
                         if ($null -eq $v) { Remove-ItemProperty $k -Name $n -ErrorAction SilentlyContinue } else { Set-ItemProperty $k -Name $n -Value ([int]$v) -Type DWord }
                     }
-                    Say 'TdrDelay/TdrDdiDelay zurueckgesetzt (Neustart noetig).'
+                    Say 'TdrDelay/TdrDdiDelay zurueckgesetzt (Neustart noetig).'; $pending += 'TdrDelay'
                 }
             }
         }
@@ -94,6 +96,14 @@ foreach ($m in $Measures) {
             }
         }
     }
+}
+# Remember changes that only take effect after a reboot (read by status.ps1 -AsJson).
+if ($pending -and -not $WhatIfPreference -and -not $RemoveState) {
+    $raw = Get-Content $stateFile -Raw | ConvertFrom-Json
+    $map = @{}; if ($raw.PendingReboot) { $raw.PendingReboot.PSObject.Properties | ForEach-Object { $map[$_.Name] = $_.Value } }
+    foreach ($id in $pending) { $map[$id] = $bootId }
+    $raw | Add-Member -NotePropertyName PendingReboot -NotePropertyValue $map -Force
+    $raw | ConvertTo-Json -Depth 6 | Set-Content -Path $stateFile -Encoding UTF8
 }
 if ($RemoveState -and $PSCmdlet.ShouldProcess($stateDir, 'entfernen')) { Remove-Item $stateDir -Recurse -Force; Say "$stateDir entfernt." }
 Say 'Fertig. Fuer Treiber- und Geraeteaenderungen neu starten.'

@@ -19,6 +19,8 @@ if (-not (Test-Path $stateFile)) { throw "Keine Ausgangswerte gefunden ($stateFi
 $s = Get-Content $stateFile -Raw | ConvertFrom-Json
 function Has([string]$n) { $null -ne $s.PSObject.Properties[$n] }
 function Say([string]$m) { Write-Host ("[{0}] {1}" -f (Get-Date -Format 'HH:mm:ss'), $m) }
+$pending = @()   # measure ids changed in this run that need a reboot
+$bootId = (Get-CimInstance Win32_OperatingSystem).LastBootUpTime.ToString('yyyyMMddHHmmss')
 function Set-PowerValue([string]$sub, [string]$setting, [long]$ac, [long]$dc) {
     & powercfg /setacvalueindex SCHEME_CURRENT $sub $setting $ac
     & powercfg /setdcvalueindex SCHEME_CURRENT $sub $setting $dc
@@ -34,11 +36,11 @@ foreach ($m in $Measures) {
                 if ($null -eq $v) {
                     if ($PSCmdlet.ShouldProcess($k, 'PlatformAoAcOverride entfernen')) {
                         Remove-ItemProperty -Path $k -Name PlatformAoAcOverride -ErrorAction SilentlyContinue
-                        Say 'PlatformAoAcOverride entfernt, Modern Standby wieder aktiv (nach Neustart).'
+                        Say 'PlatformAoAcOverride entfernt, Modern Standby wieder aktiv (nach Neustart).'; $pending += 'NoModernStandby'
                     }
                 } elseif ($PSCmdlet.ShouldProcess($k, "PlatformAoAcOverride -> $v")) {
                     New-ItemProperty -Path $k -Name PlatformAoAcOverride -PropertyType DWord -Value ([int]$v) -Force | Out-Null
-                    Say "PlatformAoAcOverride -> $v (nach Neustart)."
+                    Say "PlatformAoAcOverride -> $v (nach Neustart)."; $pending += 'NoModernStandby'
                 }
             }
         }
@@ -53,6 +55,14 @@ foreach ($m in $Measures) {
             }
         }
     }
+}
+# Remember changes that only take effect after a reboot (read by status.ps1 -AsJson).
+if ($pending -and -not $WhatIfPreference -and -not $RemoveState) {
+    $raw = Get-Content $stateFile -Raw | ConvertFrom-Json
+    $map = @{}; if ($raw.PendingReboot) { $raw.PendingReboot.PSObject.Properties | ForEach-Object { $map[$_.Name] = $_.Value } }
+    foreach ($id in $pending) { $map[$id] = $bootId }
+    $raw | Add-Member -NotePropertyName PendingReboot -NotePropertyValue $map -Force
+    $raw | ConvertTo-Json -Depth 6 | Set-Content -Path $stateFile -Encoding UTF8
 }
 if ($RemoveState -and $PSCmdlet.ShouldProcess($stateDir, 'Remove')) { Remove-Item -Recurse -Force $stateDir; Say "$stateDir geloescht." }
 Say 'Fertig. Modern Standby kommt erst nach einem Neustart zurueck.'

@@ -30,6 +30,13 @@ if (Test-Path $stateFile) {
 function Save-Original([string]$key, $value) { if (-not $state.ContainsKey($key)) { $state[$key] = $value } }
 function Write-State { if (-not $WhatIfPreference) { $state | ConvertTo-Json -Depth 6 | Set-Content -Path $stateFile -Encoding UTF8 } }
 function Say([string]$m) { Write-Host ("[{0}] {1}" -f (Get-Date -Format 'HH:mm:ss'), $m) }
+# Loaded JSON gives PSCustomObject, values set in this run are hashtables; normalize to a hashtable.
+function ConvertTo-Map($o) {
+    if ($o -is [System.Collections.IDictionary]) { return $o }
+    $m = @{}; if ($o) { $o.PSObject.Properties | ForEach-Object { $m[$_.Name] = $_.Value } }; return $m
+}
+function Set-StateMap([string]$group, [string]$key, $value) { $m = ConvertTo-Map $state[$group]; $m[$key] = $value; $state[$group] = $m }
+$bootId = (Get-CimInstance Win32_OperatingSystem).LastBootUpTime.ToString('yyyyMMddHHmmss')
 
 # powercfg /qh prints AC first, then DC as "...: 0x00000000" (language independent parse)
 function Get-PowerValue([string]$sub, [string]$setting) {
@@ -46,6 +53,7 @@ function Set-PowerValue([string]$sub, [string]$setting, [long]$ac, [long]$dc) {
 function Set-Timeout([string]$key, [string]$label, [string]$sub, [string]$setting, [long]$ac, [long]$dc) {
     $v = Get-PowerValue $sub $setting
     Save-Original $key $v
+    Set-StateMap 'Targets' $key @{ ac = $ac; dc = $dc }   # target for status.ps1, also when already set
     if ($v -and $v.ac -eq $ac -and $v.dc -eq $dc) { Say "$label ist bereits Netz=$ac s, Akku=$dc s." }
     elseif ($PSCmdlet.ShouldProcess($setting, "Netz $($v.ac) -> $ac s, Akku $($v.dc) -> $dc s")) {
         Set-PowerValue $sub $setting $ac $dc; Say "$label -> Netz=$ac s, Akku=$dc s (0 = nie)."
@@ -67,6 +75,7 @@ foreach ($m in $Measures) {
             elseif ($PSCmdlet.ShouldProcess($k, "PlatformAoAcOverride $cur -> 0")) {
                 New-ItemProperty -Path $k -Name PlatformAoAcOverride -PropertyType DWord -Value 0 -Force | Out-Null
                 Say 'PlatformAoAcOverride = 0 (wirksam nach Neustart).'
+                Set-StateMap 'PendingReboot' 'NoModernStandby' $bootId
             }
         }
 

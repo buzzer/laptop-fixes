@@ -26,6 +26,13 @@ if (Test-Path $stateFile) {
 function Save-Original([string]$key, $value) { if (-not $state.ContainsKey($key)) { $state[$key] = $value } }
 function Write-State { if (-not $WhatIfPreference) { $state | ConvertTo-Json -Depth 6 | Set-Content -Path $stateFile -Encoding UTF8 } }
 function Say([string]$m) { Write-Host ("[{0}] {1}" -f (Get-Date -Format 'HH:mm:ss'), $m) }
+# Loaded JSON gives PSCustomObject, values set in this run are hashtables; normalize to a hashtable.
+function ConvertTo-Map($o) {
+    if ($o -is [System.Collections.IDictionary]) { return $o }
+    $m = @{}; if ($o) { $o.PSObject.Properties | ForEach-Object { $m[$_.Name] = $_.Value } }; return $m
+}
+function Set-StateMap([string]$group, [string]$key, $value) { $m = ConvertTo-Map $state[$group]; $m[$key] = $value; $state[$group] = $m }
+$bootId = (Get-CimInstance Win32_OperatingSystem).LastBootUpTime.ToString('yyyyMMddHHmmss')
 
 # powercfg /qh prints AC first, then DC as "...: 0x00000000" (language independent parse)
 function Get-PowerValue([string]$sub, [string]$setting) {
@@ -59,7 +66,7 @@ foreach ($m in $Measures) {
             Save-Original 'CrashDumpEnabled' $cur
             if ($cur -eq 2) { Say 'Kernel-Speicherabbild ist bereits aktiv.' }
             elseif ($PSCmdlet.ShouldProcess($k, "CrashDumpEnabled $cur -> 2")) {
-                Set-ItemProperty $k -Name CrashDumpEnabled -Value 2 -Type DWord; Say "CrashDumpEnabled $cur -> 2 (wirksam nach Neustart)"
+                Set-ItemProperty $k -Name CrashDumpEnabled -Value 2 -Type DWord; Say "CrashDumpEnabled $cur -> 2 (wirksam nach Neustart)"; Set-StateMap 'PendingReboot' 'CrashDump' $bootId
             }
         }
 
@@ -97,6 +104,7 @@ foreach ($m in $Measures) {
                     & pnputil /delete-driver $d.Driver /uninstall | Out-Null
                     $removed += [pscustomobject]@{ Version = $d.Version; Inf = (Join-Path $bk 'amdgpio2.inf') }
                     Say "amdgpio2 $($d.Version) gesichert nach $bk und entfernt (Neustart noetig)."
+                    Set-StateMap 'PendingReboot' 'GpioDriver' $bootId
                 }
             }
             if (-not $newer) { Say 'Keine neuere amdgpio2-Version im Treiberspeicher, nichts zu tun.' }
@@ -114,7 +122,7 @@ foreach ($m in $Measures) {
             Save-Original 'SlateIndicator' @{ InstanceId = $dev.InstanceId; WasDisabled = ([string]$dev.Problem -eq 'CM_PROB_DISABLED') }
             if ([string]$dev.Problem -eq 'CM_PROB_DISABLED') { Say 'Slate-Indikator ist bereits deaktiviert.' }
             elseif ($PSCmdlet.ShouldProcess($dev.InstanceId, 'pnputil /disable-device /force')) {
-                & pnputil /disable-device $dev.InstanceId /force | Out-Null; Say 'Slate-Indikator deaktiviert (wirksam nach Neustart).'
+                & pnputil /disable-device $dev.InstanceId /force | Out-Null; Say 'Slate-Indikator deaktiviert (wirksam nach Neustart).'; Set-StateMap 'PendingReboot' 'SlateIndicator' $bootId
             }
         }
 
@@ -162,6 +170,7 @@ foreach ($m in $Measures) {
                 New-ItemProperty -Path $k -Name TdrDelay -PropertyType DWord -Value 60 -Force | Out-Null
                 New-ItemProperty -Path $k -Name TdrDdiDelay -PropertyType DWord -Value 60 -Force | Out-Null
                 Say 'TdrDelay/TdrDdiDelay = 60 (wirksam nach Neustart).'
+                Set-StateMap 'PendingReboot' 'TdrDelay' $bootId
             }
         }
 
