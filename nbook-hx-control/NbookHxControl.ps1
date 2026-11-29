@@ -4,8 +4,14 @@
 # Start: double-click start.cmd (the app elevates itself via UAC), or
 #   powershell -ExecutionPolicy Bypass -File .\NbookHxControl.ps1
 #   powershell -ExecutionPolicy Bypass -File .\NbookHxControl.ps1 -NoShow   # self-test without window and without elevation
+#   ... -NoShow -Theme dark -Screenshot C:\Temp\app.png                     # self-test that also renders the UI to a PNG
+# -Theme auto (default) follows the Windows app mode (light/dark) and switches while running.
 # Target: Windows PowerShell 5.1 + WPF. This file is saved as UTF-8 with BOM (German UI texts with umlauts).
-param([switch]$NoShow)
+param(
+    [switch]$NoShow,
+    [ValidateSet('auto', 'light', 'dark')][string]$Theme = 'auto',
+    [string]$Screenshot
+)
 
 $ErrorActionPreference = 'Stop'
 
@@ -13,7 +19,7 @@ $ErrorActionPreference = 'Stop'
 $principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
 if (-not $NoShow -and -not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
     try {
-        Start-Process powershell.exe -Verb RunAs -ArgumentList "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$PSCommandPath`""
+        Start-Process powershell.exe -Verb RunAs -ArgumentList "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$PSCommandPath`" -Theme $Theme"
     } catch { }   # UAC prompt declined: end silently
     exit
 }
@@ -36,6 +42,24 @@ $global:App = @{
     Status   = @{}          # fix -> @{ Data = <parsed JSON> } or @{ Error = <text> }
     Ctl      = @{}          # named XAML elements
     Built    = New-Object System.Collections.Generic.List[string]   # summary of the last panel build (self-test)
+    Theme    = $Theme       # auto | light | dark
+    Dark     = $null        # theme currently applied
+    Ticks    = 0
+}
+
+# Color palettes, applied as window resources; all styles use them via DynamicResource.
+# Light keeps the status colors from the plan; dark uses brighter variants that read well on dark gray.
+$global:App.Palettes = @{
+    light = @{
+        Bg = '#F3F3F3'; Panel = '#FFFFFF'; Fg = '#1A1A1A'; Sub = '#5C5C5C'; Border = '#D5D5D5'; Ctrl = '#FBFBFB'
+        CtrlHover = '#E9E9E9'; InputBg = '#FFFFFF'; Thumb = '#B5B5B5'; Error = '#C42B1C'
+        DotOn = '#2E9E44'; DotPending = '#E0A800'; DotOff = '#9A9A9A'; DotNone = '#D6D6D6'; AccentFallback = '#0067C0'
+    }
+    dark = @{
+        Bg = '#1F1F1F'; Panel = '#2B2B2B'; Fg = '#EDEDED'; Sub = '#A6A6A6'; Border = '#3D3D3D'; Ctrl = '#373737'
+        CtrlHover = '#404040'; InputBg = '#1B1B1B'; Thumb = '#5A5A5A'; Error = '#FF7B72'
+        DotOn = '#3FB950'; DotPending = '#E3B341'; DotOff = '#7A7A7A'; DotNone = '#454545'; AccentFallback = '#4CC2FF'
+    }
 }
 
 # Status script per fix, in the order the diagnostics are shown.
@@ -180,6 +204,8 @@ function global:Invoke-Tick {
     $sb = New-Object System.Text.StringBuilder
     while ($global:App.Queue.TryDequeue([ref]$line)) { [void]$sb.AppendLine($line) }
     if ($sb.Length -gt 0) { $global:App.Ctl.TxtLog.AppendText($sb.ToString()); $global:App.Ctl.TxtLog.ScrollToEnd() }
+    $global:App.Ticks++
+    if ($global:App.Ticks % 10 -eq 0) { Update-ThemeFromSystem }   # every 2 s: follow light/dark changes in Windows
     if (-not $done) { return }
     $global:App.Job = $null
     $res = $null; $err = $null
@@ -282,12 +308,51 @@ function global:Update-TextTabs {
     $global:App.Ctl.TxtFixLogs.Text = $logs.ToString()
 }
 
+# --- theme ---
+# Windows app mode: AppsUseLightTheme = 0 means dark. The app runs elevated as the same user, so HKCU is the user's.
+function global:Test-SystemDark {
+    try { (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' -Name AppsUseLightTheme -ErrorAction Stop).AppsUseLightTheme -eq 0 }
+    catch { $false }
+}
+# Windows accent color (DWM AccentColor is 0xAABBGGRR); $null if not set.
+function global:Get-AccentColor {
+    try {
+        $v = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\DWM' -Name AccentColor -ErrorAction Stop).AccentColor
+        $b = [BitConverter]::GetBytes([int]$v)
+        '#{0:X2}{1:X2}{2:X2}' -f $b[0], $b[1], $b[2]
+    } catch { $null }
+}
+function global:Set-TitleBar {
+    $win = $global:App.Win
+    if (-not $win -or -not ('NbookHxDwm' -as [type])) { return }
+    $h = (New-Object System.Windows.Interop.WindowInteropHelper $win).Handle
+    if ($h -eq [IntPtr]::Zero) { return }
+    $v = [int][bool]$global:App.Dark
+    # DWMWA_USE_IMMERSIVE_DARK_MODE: 20 since Windows 10 20H1, 19 before
+    if ([NbookHxDwm]::DwmSetWindowAttribute($h, 20, [ref]$v, 4) -ne 0) { [void][NbookHxDwm]::DwmSetWindowAttribute($h, 19, [ref]$v, 4) }
+}
+function global:Set-Theme([bool]$dark) {
+    $pal = if ($dark) { $global:App.Palettes.dark } else { $global:App.Palettes.light }
+    $res = $global:App.Win.Resources
+    foreach ($k in $pal.Keys) { $res[$k] = New-Brush $pal[$k] }
+    $accent = Get-AccentColor
+    $res['Accent'] = New-Brush $(if ($accent) { $accent } else { $pal.AccentFallback })
+    $global:App.Dark = $dark
+    Set-TitleBar
+}
+function global:Update-ThemeFromSystem {
+    if ($global:App.Theme -ne 'auto') { return }
+    $dark = Test-SystemDark
+    if ($dark -ne $global:App.Dark) { Set-Theme $dark }
+}
+
 # --- UI building blocks ---
 function global:New-Brush([string]$color) { (New-Object System.Windows.Media.BrushConverter).ConvertFromString($color) }
-function global:New-Text([string]$text, [double]$size = 12, [string]$color = '') {
+# $brushKey names a palette resource (Sub, Error ...), so the text follows theme switches.
+function global:New-Text([string]$text, [double]$size = 12, [string]$brushKey = '') {
     $t = New-Object System.Windows.Controls.TextBlock
     $t.Text = $text; $t.FontSize = $size; $t.TextWrapping = [System.Windows.TextWrapping]::Wrap
-    if ($color) { $t.Foreground = New-Brush $color }
+    if ($brushKey) { $t.SetResourceReference([System.Windows.Controls.TextBlock]::ForegroundProperty, $brushKey) }
     $t
 }
 function global:New-Button([string]$text) {
@@ -309,11 +374,11 @@ function global:New-MeasureRow($def, $m) {
     # column 0: status dot
     $dot = New-Object System.Windows.Shapes.Ellipse
     $dot.Width = 12; $dot.Height = 12; $dot.VerticalAlignment = 'Top'; $dot.Margin = New-Object System.Windows.Thickness(0, 3, 0, 0)
-    if ($m.RebootPending) { $c = '#E0A800'; $tip = 'Wirkt nach Neustart' }
-    elseif ($m.Active) { $c = '#2E9E44'; $tip = 'Aktiv' }
-    elseif ($m.Present) { $c = '#9A9A9A'; $tip = 'Nicht aktiv' }
-    else { $c = '#D6D6D6'; $tip = 'Nicht vorhanden' }
-    $dot.Fill = New-Brush $c; $dot.ToolTip = $tip
+    if ($m.RebootPending) { $c = 'DotPending'; $tip = 'Wirkt nach Neustart' }
+    elseif ($m.Active) { $c = 'DotOn'; $tip = 'Aktiv' }
+    elseif ($m.Present) { $c = 'DotOff'; $tip = 'Nicht aktiv' }
+    else { $c = 'DotNone'; $tip = 'Nicht vorhanden' }
+    $dot.SetResourceReference([System.Windows.Shapes.Shape]::FillProperty, $c); $dot.ToolTip = $tip
     [System.Windows.Controls.Grid]::SetColumn($dot, 0); [void]$grid.Children.Add($dot)
 
     # column 1: name and details
@@ -324,7 +389,7 @@ function global:New-MeasureRow($def, $m) {
     $parts = @(@($m.Details) | Where-Object { $_ } | ForEach-Object { '{0}: {1} (Soll: {2})' -f $_.Name, $_.Current, $_.Target })
     if ($m.Note) { $parts += [string]$m.Note }
     if ($def.Reboot) { $parts += 'wirkt erst nach Neustart' }
-    [void]$sp.Children.Add((New-Text ($parts -join '; ') 11 '#666666'))
+    [void]$sp.Children.Add((New-Text ($parts -join '; ') 11 'Sub'))
     [System.Windows.Controls.Grid]::SetColumn($sp, 1); [void]$grid.Children.Add($sp)
 
     # column 2: parameters
@@ -389,14 +454,14 @@ function global:Build-Measures {
         $st = $global:App.Status[$g.Fix]
         if (-not $st -or $st.Error) {
             $msg = if ($st) { $st.Error } else { 'Kein Status gelesen.' }
-            [void]$sp.Children.Add((New-Text $msg 12 '#C00000'))
+            [void]$sp.Children.Add((New-Text $msg 12 'Error'))
             $global:App.Built.Add("$($g.Name): FEHLER $msg")
             continue
         }
         $data = $st.Data
         foreach ($def in @($global:App.Catalog | Where-Object { $_.Group -eq $g.Name })) {
             $m = @($data.Measures) | Where-Object { $_.Id -eq $def.Id } | Select-Object -First 1
-            if (-not $m) { [void]$sp.Children.Add((New-Text "Maßnahme $($def.Id) fehlt im Status." 12 '#C00000')); continue }
+            if (-not $m) { [void]$sp.Children.Add((New-Text "Maßnahme $($def.Id) fehlt im Status." 12 'Error')); continue }
             if ($m.RebootPending) { $anyPending = $true }
             [void]$sp.Children.Add((New-MeasureRow $def $m))
         }
@@ -404,7 +469,7 @@ function global:Build-Measures {
             $infoShown[$g.Fix] = $true
             foreach ($i in @($data.Info)) {
                 if (-not $i) { continue }
-                $t = New-Text ('{0} {1}: {2} (Soll: {3})' -f $(if ($i.Ok) { 'OK' } else { '--' }), $i.Name, $i.Current, $i.Target) 11 '#666666'
+                $t = New-Text ('{0} {1}: {2} (Soll: {3})' -f $(if ($i.Ok) { 'OK' } else { '--' }), $i.Name, $i.Current, $i.Target) 11 'Sub'
                 $t.Margin = New-Object System.Windows.Thickness(24, 2, 4, 0)
                 [void]$sp.Children.Add($t)
             }
@@ -417,10 +482,127 @@ function global:Build-Measures {
 [xml]$xaml = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Nbook HX Control" Width="900" Height="760" MinWidth="700" WindowStartupLocation="CenterScreen">
+        Title="Nbook HX Control" Width="900" Height="760" MinWidth="700" WindowStartupLocation="CenterScreen"
+        Background="{DynamicResource Bg}" Foreground="{DynamicResource Fg}" FontFamily="Segoe UI" FontSize="12">
   <Window.Resources>
-    <Style x:Key="LogBox" TargetType="TextBox">
+    <!-- All colors are DynamicResource keys set by Set-Theme (light/dark palette). -->
+    <Style TargetType="Button">
+      <Setter Property="Background" Value="{DynamicResource Ctrl}"/>
+      <Setter Property="Foreground" Value="{DynamicResource Fg}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource Border}"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="Padding" Value="10,3"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Grid>
+              <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                      BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="4"/>
+              <!-- hover/pressed: a translucent overlay, so colored buttons (reboot) keep their color -->
+              <Border x:Name="Hl" Background="{DynamicResource Fg}" CornerRadius="4" Opacity="0"/>
+              <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Grid>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Hl" Property="Opacity" Value="0.08"/></Trigger>
+              <Trigger Property="IsPressed" Value="True"><Setter TargetName="Hl" Property="Opacity" Value="0.16"/></Trigger>
+              <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.45"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style TargetType="TextBox">
+      <Setter Property="Background" Value="{DynamicResource InputBg}"/>
+      <Setter Property="Foreground" Value="{DynamicResource Fg}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource Border}"/>
+      <Setter Property="CaretBrush" Value="{DynamicResource Fg}"/>
+      <Setter Property="Padding" Value="2,1"/>
+    </Style>
+    <Style TargetType="GroupBox">
+      <Setter Property="Foreground" Value="{DynamicResource Fg}"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="GroupBox">
+            <Border Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Border}" BorderThickness="1"
+                    CornerRadius="6" Padding="10,6,10,8">
+              <DockPanel>
+                <ContentPresenter DockPanel.Dock="Top" ContentSource="Header" Margin="0,0,0,4"
+                                  TextBlock.FontWeight="SemiBold" TextBlock.FontSize="14"/>
+                <ContentPresenter/>
+              </DockPanel>
+            </Border>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style TargetType="TabControl">
+      <Setter Property="Background" Value="{DynamicResource Panel}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource Border}"/>
+      <Setter Property="Padding" Value="0"/>
+    </Style>
+    <Style TargetType="TabItem">
+      <Setter Property="Foreground" Value="{DynamicResource Fg}"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="TabItem">
+            <Border x:Name="Bd" Background="Transparent" BorderBrush="Transparent" BorderThickness="0,0,0,2"
+                    Padding="12,5" Margin="0,0,2,0">
+              <ContentPresenter ContentSource="Header" HorizontalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bd" Property="Background" Value="{DynamicResource CtrlHover}"/></Trigger>
+              <Trigger Property="IsSelected" Value="True">
+                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Panel}"/>
+                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+                <Setter Property="FontWeight" Value="SemiBold"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <!-- Slim scroll bars (the system ones stay light in dark mode). Wheel and dragging work; no arrow buttons. -->
+    <ControlTemplate x:Key="ScrollThumb" TargetType="Thumb">
+      <Border Background="{DynamicResource Thumb}" CornerRadius="3" Margin="2"/>
+    </ControlTemplate>
+    <Style TargetType="ScrollBar">
+      <Setter Property="Width" Value="10"/>
+      <Setter Property="MinWidth" Value="10"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ScrollBar">
+            <Grid Background="Transparent">
+              <Track x:Name="PART_Track" Orientation="Vertical" IsDirectionReversed="True">
+                <Track.Thumb><Thumb Template="{StaticResource ScrollThumb}"/></Track.Thumb>
+              </Track>
+            </Grid>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+      <Style.Triggers>
+        <Trigger Property="Orientation" Value="Horizontal">
+          <Setter Property="Width" Value="Auto"/>
+          <Setter Property="MinWidth" Value="0"/>
+          <Setter Property="Height" Value="10"/>
+          <Setter Property="MinHeight" Value="10"/>
+          <Setter Property="Template">
+            <Setter.Value>
+              <ControlTemplate TargetType="ScrollBar">
+                <Grid Background="Transparent">
+                  <Track x:Name="PART_Track" Orientation="Horizontal">
+                    <Track.Thumb><Thumb Template="{StaticResource ScrollThumb}"/></Track.Thumb>
+                  </Track>
+                </Grid>
+              </ControlTemplate>
+            </Setter.Value>
+          </Setter>
+        </Trigger>
+      </Style.Triggers>
+    </Style>
+    <Style x:Key="LogBox" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
       <Setter Property="IsReadOnly" Value="True"/>
+      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="Padding" Value="4"/>
       <Setter Property="FontFamily" Value="Consolas"/>
       <Setter Property="FontSize" Value="12"/>
       <Setter Property="VerticalScrollBarVisibility" Value="Auto"/>
@@ -428,11 +610,11 @@ function global:Build-Measures {
       <Setter Property="TextWrapping" Value="NoWrap"/>
     </Style>
   </Window.Resources>
-  <DockPanel>
+  <DockPanel Background="{DynamicResource Bg}">
     <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="8,8,8,4">
       <Button x:Name="BtnRefresh" Content="Aktualisieren" Padding="12,4" Margin="0,0,8,0"/>
       <Button x:Name="BtnReboot" Content="Jetzt neu starten" Padding="12,4" Margin="0,0,8,0" Visibility="Collapsed"
-              Background="#F0A030" Foreground="White" FontWeight="Bold" ToolTip="Mindestens eine Änderung wirkt erst nach einem Neustart."/>
+              Background="#E07B00" BorderBrush="#E07B00" Foreground="White" FontWeight="Bold" ToolTip="Mindestens eine Änderung wirkt erst nach einem Neustart."/>
       <TextBlock x:Name="TxtStatus" VerticalAlignment="Center" Text="Lese Status …"/>
     </StackPanel>
     <Grid>
@@ -444,8 +626,8 @@ function global:Build-Measures {
       <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto">
         <StackPanel x:Name="PanelMeasures"/>
       </ScrollViewer>
-      <GridSplitter Grid.Row="1" Height="5" HorizontalAlignment="Stretch" ResizeDirection="Rows" Background="#DDDDDD"/>
-      <TabControl Grid.Row="2">
+      <GridSplitter Grid.Row="1" Height="5" HorizontalAlignment="Stretch" ResizeDirection="Rows" Background="{DynamicResource Bg}"/>
+      <TabControl Grid.Row="2" Margin="6,0,6,6">
         <TabItem Header="Protokoll"><TextBox x:Name="TxtLog" Style="{StaticResource LogBox}"/></TabItem>
         <TabItem Header="Diagnose"><TextBox x:Name="TxtDiag" Style="{StaticResource LogBox}"/></TabItem>
         <TabItem Header="Logs der Fixes"><TextBox x:Name="TxtFixLogs" Style="{StaticResource LogBox}"/></TabItem>
@@ -461,6 +643,15 @@ foreach ($n in $names) { $global:App.Ctl[$n] = $win.FindName($n) }
 $missing = @($names | Where-Object { $null -eq $global:App.Ctl[$_] })
 if ($missing) { throw "XAML-Elemente fehlen: $($missing -join ', ')" }
 
+# Theme: explicit choice or the Windows app mode. Dark title bar via DWM (ignored on systems without it).
+if (-not ('NbookHxDwm' -as [type])) {
+    try {
+        Add-Type -Namespace '' -Name NbookHxDwm -MemberDefinition '[DllImport("dwmapi.dll")] public static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);'
+    } catch { }
+}
+Set-Theme $(if ($Theme -eq 'auto') { Test-SystemDark } else { $Theme -eq 'dark' })
+$win.Add_SourceInitialized({ Set-TitleBar })
+
 # --- self-test: read the status synchronously and build the panel once, without showing the window ---
 if ($NoShow) {
     'XAML geladen, alle Elemente gefunden: ' + ($names -join ', ')
@@ -475,6 +666,20 @@ if ($NoShow) {
     'Zeilen:'; $global:App.Built | ForEach-Object { "  $_" }
     "Neustart-Knopf: $($global:App.Ctl.BtnReboot.Visibility)"
     "Diagnose: $(($global:App.Ctl.TxtDiag.Text -split "`n").Count) Zeilen, Logs der Fixes: $(($global:App.Ctl.TxtFixLogs.Text -split "`n").Count) Zeilen"
+    "Theme: $(if ($global:App.Dark) { 'dunkel' } else { 'hell' })"
+    if ($Screenshot) {
+        # Lay out and render the window content without showing the window.
+        $root = $win.Content; $w = 900; $h = 1250
+        $root.Measure((New-Object System.Windows.Size($w, $h)))
+        $root.Arrange((New-Object System.Windows.Rect(0, 0, $w, $h)))
+        $root.UpdateLayout()
+        $bmp = New-Object System.Windows.Media.Imaging.RenderTargetBitmap($w, $h, 96, 96, [System.Windows.Media.PixelFormats]::Pbgra32)
+        $bmp.Render($root)
+        $enc = New-Object System.Windows.Media.Imaging.PngBitmapEncoder
+        $enc.Frames.Add([System.Windows.Media.Imaging.BitmapFrame]::Create($bmp))
+        $fs = [IO.File]::Create($Screenshot); try { $enc.Save($fs) } finally { $fs.Dispose() }
+        "Bild: $Screenshot"
+    }
     return
 }
 

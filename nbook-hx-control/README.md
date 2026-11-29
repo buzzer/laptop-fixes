@@ -29,6 +29,9 @@ Voraussetzung: Windows PowerShell 5.1 (in Windows enthalten). Kein Build, keine 
   „Diagnose“ die Diagnosezeilen der Status-Skripte (Treiberversionen, Ereignisse, Standbyzustände),
   „Logs der Fixes“ die letzten Zeilen der Logdateien von EC Wake Fix und Bildwiederholrate.
 - Solange eine Aktion läuft, sind alle Knöpfe gesperrt und das Fenster lässt sich nicht schließen.
+- **Hell/Dunkel:** Die App folgt dem Windows-Farbmodus für Apps (Einstellungen → Personalisierung → Farben) und schaltet
+  im laufenden Betrieb um, auch die Titelleiste. Die Akzentfarbe markiert den gewählten Tab. Fest vorgeben:
+  `NbookHxControl.ps1 -Theme dark` bzw. `-Theme light`. Meldungsfenster und Tooltips bleiben im Windows-Standard.
 
 ## Was „Ausschalten“ bedeutet
 - **Energie und Stabilität:** `uninstall.ps1 -Measures X` stellt den Ausgangswert wieder her, den `apply.ps1` beim ersten
@@ -60,4 +63,6 @@ Markierung verschwindet von selbst.
 - Die Skripte laufen als eigene `powershell.exe`-Prozesse im Hintergrund; das Fenster bleibt bedienbar.
 - Selbsttest ohne Fenster und ohne Erhöhung:
   `powershell -ExecutionPolicy Bypass -File .\NbookHxControl.ps1 -NoShow` lädt die Oberfläche, liest den Status und
-  listet je Maßnahme Farbe und Knöpfe.
+  listet je Maßnahme Farbe und Knöpfe. Mit `-Screenshot C:\Temp\app.png` (und optional `-Theme dark`) zeichnet er die
+  Oberfläche zusätzlich in ein Bild.
+- Läuft die App erhöht unter einem anderen Konto als der angemeldete Benutzer, gilt der Farbmodus dieses Admin-Kontos (HKCU).
