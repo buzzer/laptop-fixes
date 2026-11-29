@@ -1,0 +1,11 @@
+# Laptop-Fixes
+
+Sammlung von Workarounds für Firmware- und Treiberprobleme einzelner Notebooks.
+Jeder Fix liegt in einem eigenen Ordner mit README (Problem, Ursache, Installation, Entfernen, Risiken).
+
+| Ordner | Gerät | Problem |
+|---|---|---|
+| [nbook-hx-ec-fan-wake](nbook-hx-ec-fan-wake/) | Nbook HX (Platine EM_APX938_V2.0, Ryzen 9 6900HX) | Lüfter regeln nach Modern Standby / Ruhezustand nicht mehr hoch (CPU bis ~100 °C) |
+
+> **Hinweis:** Die Fixes greifen teils direkt auf Hardware (Embedded Controller) zu. Sie sind für genau die
+> genannten Geräte und Firmware-Stände getestet. Auf anderen Geräten nicht ungeprüft verwenden.
