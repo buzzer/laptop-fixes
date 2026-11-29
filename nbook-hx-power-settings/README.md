@@ -42,6 +42,7 @@ powershell -ExecutionPolicy Bypass -File .\status.ps1            # prüfen (nur 
 ```
 `apply.ps1` ist idempotent und merkt sich beim ersten Lauf die Ausgangswerte in `C:\ProgramData\NbookHxPower\state.json`.
 Danach **neu starten** (nur für `NoModernStandby` nötig). Die Zeitlimits gelten für das aktive Energieschema.
+`status.ps1 -AsJson` liefert den Status maschinenlesbar; die Oberfläche [../nbook-hx-control](../nbook-hx-control/) nutzt das.
 
 > Auf dem Analysegerät wurden die Werte am 29.11. von Hand gesetzt (`reg add …PlatformAoAcOverride`, `powercfg /change
 > monitor-timeout-ac 3`, `hibernate-timeout-ac 0`, `hibernate-timeout-dc 30`). Ein späterer `apply.ps1`-Lauf speichert dort

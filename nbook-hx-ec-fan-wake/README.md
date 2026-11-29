@@ -56,6 +56,8 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1
 Legt `C:\ProgramData\EcWakeFix` an (nur SYSTEM/Administratoren dürfen schreiben, weil das Skript als SYSTEM läuft)
 und registriert die Aufgabe. Probelauf: `Start-ScheduledTask -TaskName 'EC Wake Fix'`, dann das Protokoll ansehen.
 Im fehlerfreien Zustand steht dort „kein Haenger, nichts getan“.
+Prüfen (nur lesend, als Administrator): `status.ps1` zeigt Aufgabe, Skript, `inpoutx64` und die letzten Protokollzeilen;
+`status.ps1 -AsJson` liefert das maschinenlesbar für die Oberfläche [../nbook-hx-control](../nbook-hx-control/).
 
 ### Entfernen (als Administrator)
 ```powershell

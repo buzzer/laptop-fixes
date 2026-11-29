@@ -71,6 +71,7 @@ powershell -ExecutionPolicy Bypass -File .\status.ps1            # prüfen (nur 
 `apply.ps1` ist idempotent und merkt sich beim ersten Lauf die Ausgangswerte in
 `C:\ProgramData\NbookHxStability\state.json`. Entfernte GPIO-Treiberpakete werden vorher nach
 `C:\ProgramData\NbookHxStability\driver-backup\` exportiert. Danach **neu starten**.
+`status.ps1 -AsJson` liefert den Status maschinenlesbar; die Oberfläche [../nbook-hx-control](../nbook-hx-control/) nutzt das.
 
 > Auf dem Analysegerät wurden die Maßnahmen von Hand gesetzt, bevor es diese Skripte gab. Ein späterer `apply.ps1`-Lauf
 > speichert dort die bereits geänderten Werte als „Ausgangswerte“. Windows-Standard zum Zurücksetzen: `CrashDumpEnabled = 7`

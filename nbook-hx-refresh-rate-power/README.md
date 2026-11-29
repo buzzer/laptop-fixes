@@ -56,6 +56,8 @@ Legt `C:\ProgramData\NbookHxRefreshRate` an (nur SYSTEM/Administratoren dürfen 
 Aufgaben für den an der Konsole angemeldeten Benutzer (anderer Benutzer: `-User DOMAIN\Name`).
 Probelauf: `Start-ScheduledTask -TaskPath '\NbookHxRefreshRate\' -TaskName Anmeldung`, dann das Log ansehen.
 Nur prüfen ohne zu ändern: `refresh-rate-power.ps1 -DryRun`.
+Status (nur lesend): `status.ps1` zeigt Aufgaben, Sollwerte, Stromquelle, aktuelle Rate und die letzten Logzeilen;
+`status.ps1 -AsJson` liefert das maschinenlesbar für die Oberfläche [../nbook-hx-control](../nbook-hx-control/).
 
 ### Entfernen (als Administrator)
 ```powershell
