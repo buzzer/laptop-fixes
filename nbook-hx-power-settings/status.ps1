@@ -17,6 +17,9 @@ Row 'Bildschirm ausschalten nach' (Get-PowerValue 'SUB_VIDEO' 'VIDEOIDLE') 'Netz
 Row 'Ruhezustand nach' (Get-PowerValue 'SUB_SLEEP' 'HIBERNATEIDLE') 'Netz=0 Akku=1800'
 Row 'Ruhezustand verfuegbar' ("HibernateEnabled=$($p.HibernateEnabled)") 'HibernateEnabled=1'
 Row 'Energie sparen nach (Stabilitaet)' (Get-PowerValue 'SUB_SLEEP' 'STANDBYIDLE') 'Netz=0 Akku=0'
+# Action index: 0 = nothing, 1 = sleep, 2 = hibernate, 3 = shut down
+Row 'Deckel zuklappen (2=Ruhezustand)' (Get-PowerValue 'SUB_BUTTONS' 'LIDACTION') 'Netz=2 Akku=2'
+Row 'Power-Taste (2=Ruhezustand)' (Get-PowerValue 'SUB_BUTTONS' 'PBUTTONACTION') 'Netz=2 Akku=2'
 
 '', '== Verfuegbare Standbyzustaende (powercfg /a) =='
 # Language independent: the first block lists the available states, until the first empty line

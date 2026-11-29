@@ -61,15 +61,33 @@ Modern Standby ist erst nach einem Neustart wieder aktiv.
 |---|---|
 | `powercfg /a` vor der Änderung | verfügbar: „Standby (S0 Niedriger Energiestand – Leerlauf) Netzwerk verbunden“, Ruhezustand |
 | `powercfg /a` nach Neustart | verfügbar: nur **Ruhezustand**. S0: „Dieser Standbyzustand wird von der Systemfirmware nicht unterstützt“ |
-| `status.ps1` | alle Zeilen `OK`: Override 0, Bildschirm Netz/Akku 180 s, Ruhezustand Netz 0 / Akku 1800 s, S0 nicht verfügbar |
+| `status.ps1` | alle Zeilen `OK`: Override 0, Bildschirm Netz/Akku 180 s, Ruhezustand Netz 0 / Akku 1800 s, Deckel und Power-Taste Ruhezustand, S0 nicht verfügbar |
 
 Der Schalter wird von Build 26300 also noch ausgewertet. Offen: Langzeittest mit ausgeschaltetem Bildschirm während einer
-opencode-Session, Verhalten beim Zuklappen des Deckels.
+opencode-Session.
+
+### Deckel zuklappen (29.11.2026, Akku)
+Einstellung (`powercfg /qh SCHEME_CURRENT SUB_BUTTONS LIDACTION`, versteckt): **Ruhezustand** (Index 2) am Netz und auf Akku.
+Die Power-Taste (`PBUTTONACTION`) steht ebenfalls auf Ruhezustand. Test mit einem Zeitstempel-Protokoll alle 2 s:
+
+| Zeit | Ereignis |
+|---|---|
+| 19:36:47 | Deckel zu (Kernel-Power 566, Sitzung 0 → 1, `Reason=17`) |
+| 19:36:48 | Kernel-Power **42** „Das System wird in den Standbymodus versetzt“, `TargetState=5 EffectiveState=5` (= S4, Ruhezustand) |
+| 19:36:49 | letzter Zeitstempel vor der Lücke |
+| 19:43:55 | Start aus dem Ruhezustand (Kernel-Boot, Starttyp `0x2`), Zeitstempel laufen weiter (Lücke 426 s) |
+| 19:43:56 | Power-Troubleshooter 1, `TargetState=5` |
+| 19:43:59 | Bildwiederholrate: `Aufwachen-PT1` und `Entsperren` laufen, 60 Hz = Soll |
+| 19:44:06 | EC Wake Fix: **Hänger erkannt** (`0x40=0x00`) und behoben, danach Lüfter 55/71 |
+
+Ergebnis: Zuklappen führt sofort (ca. 1 s) in den **Ruhezustand**, nicht in einen Standby. Kein Weiterlaufen im zugeklappten
+Zustand. Die Lüfter hängen auch nach dem Ruhezustand, der EC Wake Fix korrigiert das wie nach Modern Standby.
 
 ## Risiken
-- **Kein Standby mehr.** „Energie sparen“ im Startmenü und das Zuklappen des Deckels können keinen Standby mehr auslösen.
-  Was der Deckel jetzt tut, ist ungeprüft (die Einstellung ließ sich ohne Administrator nicht auslesen). Ein zugeklappt
-  weiterlaufendes Gerät in der Tasche wird warm. Für Pausen den **Ruhezustand** benutzen.
+- **Kein Standby mehr.** „Energie sparen“ im Startmenü kann keinen Standby mehr auslösen. Deckel und Power-Taste schicken
+  das Gerät in den **Ruhezustand** (getestet, siehe oben). Das Aufwachen dauert damit länger als aus dem Standby, und
+  laufende Programme wie LM Studio werden mit angehalten. Wer den Deckel auf „Nichts unternehmen“ stellt, hat ein
+  zugeklappt weiterlaufendes Gerät, das in der Tasche warm wird.
 - Höherer Verbrauch auf Akku bei ausgeschaltetem Bildschirm, bis nach 30 min der Ruhezustand greift.
 - Andere Fixes: In [../nbook-hx-refresh-rate-power](../nbook-hx-refresh-rate-power/) feuert die Aufgabe `Aufwachen-KP507`
   nicht mehr (kein Modern Standby). `Aufwachen-PT1`, `Anmeldung` und `Entsperren` decken das Aufwachen aus dem Ruhezustand ab.
