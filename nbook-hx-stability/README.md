@@ -44,7 +44,7 @@ Status: **wirksam** = Ursache belegt und behoben · **Test** = plausibel, Wirkun
 | `Inpoutx64` | ja | Treiberdienst `inpoutx64` auf *deaktiviert* | Bekannt verwundbarer Port-/Speicher-Treiber. Der EC Wake Fix startet ihn nur kurz selbst | wirksam (Sicherheit) |
 | `RodeConnect` | nein | Virtuelles Audiogerät von RØDE Connect deaktivieren | Kernel-Audiotreiber von 2022, Verdacht bei Abstürzen im Meet-Call (nicht bestätigt). USB-Mikrofon funktioniert weiter | Test |
 | `TdrDelay` | nein | `TdrDelay = TdrDdiDelay = 60` | Sollte zu lange GPU-Rechenaufträge zulassen. GPU-Hänger trat trotzdem auf, bei echtem Hänger friert das Bild bis 60 s ein | **nicht wirksam** |
-| `NoIdleSleep` | nein | „Energie sparen nach“ = Nie | Weniger Standby-Übergänge. Ausschalten des Bildschirms führt trotzdem in den Modern Standby | Test |
+| `NoIdleSleep` | nein | „Energie sparen nach“ = Nie | Weniger Standby-Übergänge. Ausschalten des Bildschirms führt trotzdem in den Modern Standby, dagegen hilft [../nbook-hx-power-settings](../nbook-hx-power-settings/) | Test |
 
 **Workaround für die GPU-Hänger (manuell):** In LM Studio Modelle mit **0 GPU-Schichten** laden („GPU Offload“ = 0).
 Damit gab es im ganzen Zeitraum keinen einzigen Absturz. Mit GPU-Schichten ist ein harter Reset jederzeit möglich.
@@ -97,7 +97,8 @@ powershell -ExecutionPolicy Bypass -File .\uninstall.ps1 -RemoveState    # zusä
 4. `apply.ps1` ausführen, neu starten, `status.ps1` prüfen. Jede spätere AMD-Installation schaltet die Update-Aufgaben
    wieder ein → `apply.ps1 -Measures AmdUpdateTasks` erneut ausführen.
 5. [../nbook-hx-ec-fan-wake](../nbook-hx-ec-fan-wake/) installieren (Lüfter nach dem Aufwachen), optional
-   [../nbook-hx-refresh-rate-power](../nbook-hx-refresh-rate-power/).
+   [../nbook-hx-refresh-rate-power](../nbook-hx-refresh-rate-power/) und [../nbook-hx-power-settings](../nbook-hx-power-settings/)
+   (Bildschirm aus ohne Standby, Neustart nötig).
 6. Optional für Gruppenrichtlinie (Pro): *Computerkonfiguration → Administrative Vorlagen → Windows-Komponenten → Windows Update →
    Updates verwalten, die von Windows Update angeboten werden → „Keine Treiber in Windows-Qualitätsupdates einschließen“*,
    damit Windows Update nicht wieder `amdgpio2` 2.2.0.137 oder andere Chipsatztreiber einspielt.

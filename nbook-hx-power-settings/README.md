@@ -1,0 +1,80 @@
+# Nbook HX: Bildschirm aus ohne Standby (Energieeinstellungen)
+
+## Gerät
+- Notebook „Nbook HX“, Platine **EM_APX938_V2.0**, BIOS **AMI ARB938_V00.26NE2**
+- AMD Ryzen 9 6900HX / Radeon 680M (8 GB fest reserviert, Rest aus dem gemeinsamen Arbeitsspeicher), 2 × 16 GB DDR5
+- Windows 11 Pro 26H2 (Build 26300), Energieschema „Ausbalanciert“, Modern Standby (kein S3), Schnellstart aus
+
+## Problem
+Lange Aufgaben ohne Eingabe (z. B. opencode mit LM Studio als lokalem Server) brechen ab, sobald der Bildschirm ausgeht.
+Am 29.11.2026 sah das aus wie ein Absturz von LM Studio: Das Log endet nach einem Ladevorgang um 16:43, die opencode-Session
+war unterbrochen, LM Studio wurde von Hand neu gestartet. Es gab keinen Crash-Dump und keinen WER-Bericht.
+
+„Energie sparen nach“ stand bereits auf *Nie* (Maßnahme `NoIdleSleep` in [../nbook-hx-stability](../nbook-hx-stability/)).
+
+## Ursache
+- Bei **Modern Standby** (S0 Low Power Idle) gibt es keinen getrennten Zustand „nur Bildschirm aus“: Das Bildschirm-Zeitlimit
+  (`SUB_VIDEO/VIDEOIDLE`, hier 3 min) schickt das ganze System in den Standby. Desktop-Programme werden eingefroren,
+  lokale Verbindungen (opencode → `127.0.0.1:1234`) brechen ab.
+- Beleg im Systemprotokoll, Kernel-Power **506** um 17:19:37: „Das System wechselt in den modernen Standbymodus,
+  Grund: Idle Timeout“ (`Reason=12`, `LidOpenState=true`), Ende mit Kernel-Power **507** um 17:52:50.
+- Die Firmware bietet **kein S3** (`powercfg /a`: S1–S3 „von der Systemfirmware nicht unterstützt“). Ohne Modern Standby
+  bleibt daher nur der Ruhezustand.
+
+## Maßnahmen
+| Maßnahme (`-Measures`) | Was | Vorher (29.11.) | Nachher |
+|---|---|---|---|
+| `NoModernStandby` | `HKLM\SYSTEM\CurrentControlSet\Control\Power\PlatformAoAcOverride = 0` (DWORD) | nicht gesetzt | `0`, nach Neustart ist Modern Standby aus |
+| `DisplayTimeout` | Bildschirm ausschalten nach (`SUB_VIDEO/VIDEOIDLE`) | Netz 3 min, Akku 3 min | Netz 3 min, Akku 3 min (`-DisplayAcMinutes`/`-DisplayDcMinutes`) |
+| `HibernateIdle` | Ruhezustand nach (`SUB_SLEEP/HIBERNATEIDLE`) | Netz 180 min, Akku `0x7fffffff`* | **Netz nie**, **Akku 30 min** (`-HibernateAcMinutes`/`-HibernateDcMinutes`) |
+
+\* Gelesen nach dem Neustart mit `PlatformAoAcOverride = 0`. Der Wert vor dem Abschalten von Modern Standby wurde nicht erfasst.
+
+Zwischenschritt am 29.11.: Das Bildschirm-Zeitlimit am Netz stand kurz auf 30 min, damit das System seltener in den Standby
+geht. Mit `NoModernStandby` ist das unnötig und wurde wieder auf 3 min gesetzt.
+
+## Installation (als Administrator, Windows PowerShell 5.1)
+```powershell
+powershell -ExecutionPolicy Bypass -File .\apply.ps1 -WhatIf     # nur anzeigen
+powershell -ExecutionPolicy Bypass -File .\apply.ps1             # alle Maßnahmen
+powershell -ExecutionPolicy Bypass -File .\apply.ps1 -Measures HibernateIdle -HibernateDcMinutes 60
+powershell -ExecutionPolicy Bypass -File .\status.ps1            # prüfen (nur lesend, ohne Administrator)
+```
+`apply.ps1` ist idempotent und merkt sich beim ersten Lauf die Ausgangswerte in `C:\ProgramData\NbookHxPower\state.json`.
+Danach **neu starten** (nur für `NoModernStandby` nötig). Die Zeitlimits gelten für das aktive Energieschema.
+
+> Auf dem Analysegerät wurden die Werte am 29.11. von Hand gesetzt (`reg add …PlatformAoAcOverride`, `powercfg /change
+> monitor-timeout-ac 3`, `hibernate-timeout-ac 0`, `hibernate-timeout-dc 30`). Ein späterer `apply.ps1`-Lauf speichert dort
+> die bereits geänderten Werte als „Ausgangswerte“. Zurück zum Ausgangszustand von Hand:
+> `reg delete "HKLM\SYSTEM\CurrentControlSet\Control\Power" /v PlatformAoAcOverride /f`, `powercfg /change hibernate-timeout-ac 180`, Neustart.
+
+## Entfernen (als Administrator)
+```powershell
+powershell -ExecutionPolicy Bypass -File .\uninstall.ps1                       # alles, was apply.ps1 geändert hat
+powershell -ExecutionPolicy Bypass -File .\uninstall.ps1 -Measures NoModernStandby
+powershell -ExecutionPolicy Bypass -File .\uninstall.ps1 -RemoveState          # zusätzlich Ausgangswerte löschen
+```
+Modern Standby ist erst nach einem Neustart wieder aktiv.
+
+## Test (29.11.2026)
+| Prüfung | Ergebnis |
+|---|---|
+| `powercfg /a` vor der Änderung | verfügbar: „Standby (S0 Niedriger Energiestand – Leerlauf) Netzwerk verbunden“, Ruhezustand |
+| `powercfg /a` nach Neustart | verfügbar: nur **Ruhezustand**. S0: „Dieser Standbyzustand wird von der Systemfirmware nicht unterstützt“ |
+| `status.ps1` | alle Zeilen `OK`: Override 0, Bildschirm Netz/Akku 180 s, Ruhezustand Netz 0 / Akku 1800 s, S0 nicht verfügbar |
+
+Der Schalter wird von Build 26300 also noch ausgewertet. Offen: Langzeittest mit ausgeschaltetem Bildschirm während einer
+opencode-Session, Verhalten beim Zuklappen des Deckels.
+
+## Risiken
+- **Kein Standby mehr.** „Energie sparen“ im Startmenü und das Zuklappen des Deckels können keinen Standby mehr auslösen.
+  Was der Deckel jetzt tut, ist ungeprüft (die Einstellung ließ sich ohne Administrator nicht auslesen). Ein zugeklappt
+  weiterlaufendes Gerät in der Tasche wird warm. Für Pausen den **Ruhezustand** benutzen.
+- Höherer Verbrauch auf Akku bei ausgeschaltetem Bildschirm, bis nach 30 min der Ruhezustand greift.
+- Andere Fixes: In [../nbook-hx-refresh-rate-power](../nbook-hx-refresh-rate-power/) feuert die Aufgabe `Aufwachen-KP507`
+  nicht mehr (kein Modern Standby). `Aufwachen-PT1`, `Anmeldung` und `Entsperren` decken das Aufwachen aus dem Ruhezustand ab.
+  [../nbook-hx-ec-fan-wake](../nbook-hx-ec-fan-wake/) reagiert ebenfalls auf Power-Troubleshooter 1 und bleibt nötig,
+  weil die Lüfter auch nach dem Ruhezustand hängen.
+- `PlatformAoAcOverride` ist nicht offiziell dokumentiert. Ein Windows-Feature-Update kann den Schalter ignorieren oder
+  entfernen. Nach Updates `status.ps1` prüfen.
+- Nur für dieses Gerät mit diesem BIOS und diesem Windows-Stand getestet.
