@@ -99,6 +99,15 @@ Das deckt sich mit allen Beobachtungen (Fehler nach S0ix **und** S4, Behebung nu
   0x40 = 0x11 und schrieben nichts. Lüfterstufen 51/51, dann fest 58/76: **Hänger trotz 0x40 = 0x11.** Deckt sich mit
   Schreibtest 2 (Hänger bei 0x40 = 0x11). 0x40 ist kein verlässliches Merkmal; TSSR (0x66) auch nicht (im Hänger 0 oder 15).
 - **Seit 2026-11-30:** Der Fix setzt 0x11 → 0x40 nur bei 0x00, sendet 0x86 aber bei **beiden** Prüfungen **immer**.
+- **Handstart im Hänger 2026-11-30** (`Start-ScheduledTask`, EC hing noch vom Ruhezustand um 15:25):
+  - 15:54:10 Prüfung 1: 0x40 = 0x11, Stufen fest **58/76** → 0x86 ok.
+  - 15:54:51 Prüfung 2: unter Last **96/114**, TSRC 74 °C, die Lüfter drehen hoch → 0x86 ok → danach 98/116.
+  - **0x86 löst den Hänger auch bei 0x40 = 0x11.** Ein zweites 0x86 an den laufenden EC bleibt **ohne Nebenwirkung**:
+    kein Einbruch der Stufen, die Regelung läuft weiter.
+- **Ruhezustand mit neuem Fix 2026-11-30:** Kernel-Power 42 um 15:57:01, Aufwachen 15:57:04, Power-Troubleshooter 1 um 15:58:00.
+  - 15:58:08 Prüfung 1: 0x40 = **0x00**, Stufen 49/48 → 0x11 → 0x40 ok, 0x86 ok.
+  - 15:58:49 Prüfung 2: 0x40 = 0x11, 63/81 → 0x86 ok → 65/83. Die Lüfter regeln unter Last.
+  - Nach demselben Ablauf stand 0x40 einmal auf 0x11 (15:25), einmal auf 0x00 (15:58). Das bestätigt, dass 0x40 kein Hängermerkmal ist.
 - Entfernen: `..\uninstall.ps1` als Administrator.
 - **Praxistest 2026-11-29:** Aufwachen 14:38:35 → 14:38:43 „Hänger erkannt; 0x11→0x40: ok; 0x86: ok“. Im Lasttest danach (`data/wakefix-test.csv`)
   Stufen 57 → 67 → 96 → 102–104/121–123, ≈ 3200/3300 U/min bei 67 °C und 35 W. Beim Abkühlen zurück auf 57/75. Treiber danach deaktiviert.
