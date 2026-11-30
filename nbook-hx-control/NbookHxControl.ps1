@@ -69,7 +69,7 @@ $global:App = @{
         Runs    = 0              # counter for unique event names
         Enabled = $true          # state of the "Live" check box
         Ended   = $false         # child ended on its own (no automatic restart)
-        Resume  = $false         # restart after an action on EcWakeFix/Inpoutx64
+        Resume  = $false         # restart after an action on EcWakeFix
         Last    = $null          # last parsed sample (PSCustomObject)
         Text    = $null          # TextBlock in the fan group (recreated by Build-Measures)
         Check   = $null          # CheckBox "Live"
@@ -141,8 +141,8 @@ $global:App.Catalog = @(
         'Damit wird die neuere amdgpio2-Version wieder installiert. Mit ihr gab es den Bluescreen 0x133 beim Aufwachen (GPIO-Interrupt-Sturm). Wirklich fortfahren?'
     New-StabilityDef 'Stabilität' 'SlateIndicator' 'Slate-Indikator (INT33D3) aus' $true $false 'Deaktiviert den Slate-Indikator am GPIO-Controller; danach kein Wechsel in den Tablet-Modus.'
     New-StabilityDef 'Stabilität' 'Inpoutx64' 'inpoutx64 dauerhaft deaktiviert' $false $false `
-        'Generischer Port-Treiber, bekannt angreifbar; der EC Wake Fix startet ihn nur für wenige Sekunden.' '' `
-        'inpoutx64 ist ein bekannt angreifbarer Treiber. Der EC Wake Fix braucht ihn nicht dauerhaft aktiv. Starttyp trotzdem zurücksetzen?'
+        'Generischer Port-Treiber, bekannt angreifbar; wird nicht mehr gebraucht (EC-Zugriff läuft über PawnIO).' '' `
+        'inpoutx64 ist ein bekannt angreifbarer Treiber und wird nicht mehr gebraucht. Starttyp trotzdem zurücksetzen?'
     New-StabilityDef 'Stabilität (optional)' 'NvmeApst' 'NVMe-Energiesparzustände aus (laut Analyse nicht nötig)' $false $true `
         'Hält die NVMe-SSD aus den tiefen Energiesparzuständen; die Storport-Meldungen waren laut Analyse Artefakte des Aufwachens.'
     New-StabilityDef 'Stabilität (optional)' 'RodeConnect' 'RODE Connect Virtual Audio aus' $false $true 'Deaktiviert das virtuelle Audiogerät von RODE Connect; das USB-Mikrofon funktioniert weiter.'
@@ -200,7 +200,7 @@ $global:App.FanJob = {
     $p = [System.Diagnostics.Process]::Start($psi)
     $errTask = $p.StandardError.ReadToEndAsync()          # read stderr in parallel to avoid a pipe deadlock
     while ($null -ne ($line = $p.StandardOutput.ReadLine())) { if ($line.Trim()) { $queue.Enqueue($line) } }
-    # The child stops the driver on exit; if it hangs, kill it (the start type of the driver is "disabled" anyway).
+    # If the child hangs on exit, kill it (it holds no driver state; mutexes are released by the OS).
     if (-not $p.WaitForExit(3000)) { try { $p.Kill() } catch { } }
     if ($errTask.Wait(1000)) {
         foreach ($l in ($errTask.Result -split "`r?`n")) {
@@ -393,8 +393,8 @@ function global:Invoke-Measure($def, [string]$mode, $paramBoxes) {
             if ($global:App.Fan.Resume) { $global:App.Fan.Resume = $false; Start-FanMonitor }
             Update-Status
         }
-        # install/uninstall of the wake fix and the start type of inpoutx64 must not race the running fan monitor
-        if ($def.Id -eq 'EcWakeFix' -or $def.Id -eq 'Inpoutx64') {
+        # install/uninstall of the wake fix must not race the running fan monitor
+        if ($def.Id -eq 'EcWakeFix') {
             $global:App.Fan.Resume = [bool]$global:App.Fan.PS
             Stop-FanMonitor
         }
@@ -595,7 +595,7 @@ function global:New-FanRow {
     [System.Windows.Controls.Grid]::SetColumn($t, 0); [void]$grid.Children.Add($t)
     $cb = New-Object System.Windows.Controls.CheckBox
     $cb.Content = 'Live'; $cb.VerticalAlignment = 'Center'; $cb.Margin = New-Object System.Windows.Thickness(8, 0, 0, 0)
-    $cb.ToolTip = 'Drehzahlen alle 2 s aus dem Embedded Controller lesen. Startet dafür den Treiber inpoutx64; der Starttyp bleibt deaktiviert.'
+    $cb.ToolTip = 'Drehzahlen alle 2 s aus dem Embedded Controller lesen (über PawnIO, nur Lesen).'
     $cb.SetResourceReference([System.Windows.Controls.Control]::ForegroundProperty, 'Fg')
     $cb.IsChecked = $f.Enabled            # set before the handlers, so building the row does not toggle anything
     $cb.Add_Checked({ try { $global:App.Fan.Enabled = $true; Start-FanMonitor } catch { Show-AppError $_ } })

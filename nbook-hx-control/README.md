@@ -35,9 +35,8 @@ Entfernen: `install-shortcut.ps1 -Remove`, dann das Symbol per Rechtsklick von d
   EC-Regelung, alle 2 s aus dem Embedded Controller gelesen ([`fan-monitor.ps1`](../nbook-hx-ec-fan-wake/fan-monitor.ps1),
   nur lesend). „EC-Regelung: hängt (0x40 = 0x00)“ ist genau der Zustand, den der EC Wake Fix behebt. „veraltet“ heißt:
   seit über 10 s kein neuer Wert (z. B. direkt nach dem Aufwachen, während der EC Wake Fix prüft).
-  Die Checkbox „Live“ (Standard: an, wird nicht gespeichert) schaltet die Anzeige ab. Der Treiber `inpoutx64` läuft nur,
-  solange die Live-Anzeige an ist; sein Starttyp bleibt dabei *deaktiviert*, die Maßnahme „inpoutx64 dauerhaft
-  deaktiviert“ bleibt also grün. Beim Schließen der App oder Abschalten der Anzeige wird er gestoppt.
+  Die Checkbox „Live“ (Standard: an, wird nicht gespeichert) schaltet die Anzeige ab. Der Zugriff läuft über den
+  signierten Treiber PawnIO (siehe [EC Wake Fix](../nbook-hx-ec-fan-wake/README.md#voraussetzung)); `inpoutx64` wird nicht mehr gebraucht.
 - **Farbpunkt je Maßnahme:**
   grün = aktiv, grau = nicht aktiv, hellgrau = Gerät/Treiber/Aufgabe nicht vorhanden, gelb = geändert, wirkt erst nach Neustart.
 - **Zeile darunter:** Ist- und Sollwert jeder Prüfung sowie ein Hinweis (z. B. warum „Ausschalten“ gesperrt ist).
@@ -73,8 +72,8 @@ Markierung verschwindet von selbst.
 ## Risiken
 - **AMD-GPIO-Treiber ausschalten** installiert die neuere amdgpio2-Version wieder. Mit ihr gab es den Bluescreen 0x133 beim
   Aufwachen (GPIO-Interrupt-Sturm). Die App fragt vorher nach.
-- **inpoutx64 ausschalten** setzt den Starttyp des bekannt angreifbaren Port-Treibers zurück. Der EC Wake Fix braucht das
-  nicht. Die App fragt vorher nach.
+- **inpoutx64 ausschalten** setzt den Starttyp des bekannt angreifbaren Port-Treibers zurück. Weder der EC Wake Fix noch
+  die Live-Anzeige brauchen ihn noch (sie nutzen PawnIO). Die App fragt vorher nach.
 - **Modern Standby aus:** Auf diesem Gerät gibt es kein S3, danach bleibt nur der Ruhezustand. Die App fragt vorher nach.
 - Die App läuft mit Administratorrechten und startet die Skripte der Fixes mit denselben Rechten.
 

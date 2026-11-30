@@ -6,7 +6,7 @@
 # Fix: Repeat exactly these two _REG steps after waking, but only if EC[0x40] reads 0x00 (the stuck state).
 #
 # Runs as SYSTEM from a scheduled task (events Kernel-Power 507 and Power-Troubleshooter 1).
-# Uses inpoutx64.sys only while the script runs and sets it back to "disabled" afterwards.
+# EC access via PawnIO and its module LpcACPIEC (ports 0x62/0x66 only), see ec-pawnio.ps1.
 # Possible EC writes: 0x11 -> EC[0x40] (command 0x81) and the command 0x86. Everything else is read-only.
 param([int]$FirstDelaySec = 5, [int]$SecondCheckSec = 40)
 $ErrorActionPreference = 'Stop'
@@ -17,29 +17,18 @@ function Write-Log([string]$m) {
     Add-Content -Path $logFile -Value $line -Encoding UTF8
 }
 
-Add-Type -TypeDefinition @'
-using System;
-using System.Diagnostics;
-using System.Runtime.InteropServices;
-using Microsoft.Win32.SafeHandles;
+. (Join-Path $base 'ec-pawnio.ps1')
+
+Add-EcTypes 'EcFix' @'
 public static class EcFix {
-    const uint IOCTL_READ_PORT_UCHAR  = 0x9C402004;
-    const uint IOCTL_WRITE_PORT_UCHAR = 0x9C402008;
     const ushort SC = 0x66, DATA = 0x62;
     const byte OBF = 0x01, IBF = 0x02, RD_EC = 0x80, WR_EC = 0x81, CMD_86 = 0x86;
-    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
-    static extern SafeFileHandle CreateFile(string n, uint acc, uint share, IntPtr sa, uint disp, uint flags, IntPtr tmpl);
-    [DllImport("kernel32.dll", SetLastError = true)]
-    static extern bool DeviceIoControl(SafeFileHandle h, uint code, byte[] inBuf, int inSize, byte[] outBuf, int outSize, out int ret, IntPtr ov);
-    static SafeFileHandle h;
-    public static string Open() { h = CreateFile("\\\\.\\inpoutx64", 0xC0000000, 0, IntPtr.Zero, 3, 0, IntPtr.Zero); return h.IsInvalid ? ("CreateFile Fehler " + Marshal.GetLastWin32Error()) : null; }
-    public static void Close() { if (h != null) { h.Dispose(); h = null; } }
-    static byte In(ushort port) { byte[] b = new byte[3]; b[0] = (byte)port; b[1] = (byte)(port >> 8); int r; if (!DeviceIoControl(h, IOCTL_READ_PORT_UCHAR, b, 2, b, 1, out r, IntPtr.Zero)) throw new Exception("IN"); return b[0]; }
+    static byte In(ushort port) { return PawnIoEc.In(port); }
+    // Only the commands 0x80, 0x81 and 0x86 may go to the command port.
     static void Out(ushort port, byte val) {
         bool ok = (port == SC && (val == RD_EC || val == WR_EC || val == CMD_86)) || port == DATA;
         if (!ok) throw new Exception("Unzulaessiger Schreibzugriff blockiert");
-        byte[] b = new byte[3]; b[0] = (byte)port; b[1] = (byte)(port >> 8); b[2] = val; int r;
-        if (!DeviceIoControl(h, IOCTL_WRITE_PORT_UCHAR, b, 3, null, 0, out r, IntPtr.Zero)) throw new Exception("OUT");
+        PawnIoEc.Out(port, val);
     }
     static bool Wait(byte mask, byte want, int ms) { var sw = Stopwatch.StartNew(); while (sw.ElapsedMilliseconds < ms) { if ((In(SC) & mask) == want) return true; } return false; }
     static bool Idle() { for (int a = 0; a < 20; a++) { if (Wait((byte)(IBF | OBF), 0, 20)) return true; System.Threading.Thread.Sleep(2); } return false; }
@@ -96,44 +85,30 @@ function Invoke-Check([string]$tag) {
     Write-Log $msg
 }
 
-function Start-Driver { & sc.exe config inpoutx64 start= demand | Out-Null; & sc.exe start inpoutx64 | Out-Null; Start-Sleep -Milliseconds 800; $e = [EcFix]::Open(); if ($e) { throw $e } }
-function Stop-Driver { [EcFix]::Close(); & sc.exe stop inpoutx64 | Out-Null; Start-Sleep -Milliseconds 300; & sc.exe config inpoutx64 start= disabled | Out-Null }
-
-# Mutex shared with fan-monitor.ps1 (live fan display of the app): serializes all EC accesses.
-# SYSTEM and Administrators get full access, so the app (administrator) can open it even if this script created it.
-$ecMutex = $null
-try {
-    $sec = New-Object System.Security.AccessControl.MutexSecurity
-    foreach ($sid in 'S-1-5-18', 'S-1-5-32-544') {
-        $sec.AddAccessRule((New-Object System.Security.AccessControl.MutexAccessRule((New-Object System.Security.Principal.SecurityIdentifier $sid), 'FullControl', 'Allow')))
-    }
-    $created = $false
-    $ecMutex = New-Object System.Threading.Mutex($false, 'Global\NbookHxEcAccess', [ref]$created, $sec)
-} catch { Write-Log "Mutex nicht verfuegbar: $($_.Exception.Message)" }
-# The fix has priority: if the mutex is not obtained within 10 s, check anyway.
-function Enter-EcMutex {
-    if (-not $ecMutex) { return $false }
-    $got = $false
-    try { $got = $ecMutex.WaitOne(10000) } catch [System.Threading.AbandonedMutexException] { $got = $true }
-    if (-not $got) { Write-Log 'Mutex nicht erhalten, pruefe trotzdem' }
-    $got
+# One check under the EC lock (Global\NbookHxEcAccess + Global\Access_EC, see ec-pawnio.ps1).
+# The fix has priority: if the lock is not complete within 10 s, check anyway.
+function Invoke-LockedCheck([string]$tag) {
+    $got = Enter-EcLock 10000
+    if (-not (Test-EcLockComplete $got)) { Write-Log "$tag EC-Sperre nicht vollstaendig erhalten, pruefe trotzdem" }
+    try {
+        $e = Open-Ec
+        if ($e) { Write-Log "$tag $e, nichts getan"; return }
+        Invoke-Check $tag
+    } finally { Close-Ec; Exit-EcLock $got }
 }
-function Exit-EcMutex([bool]$got) { if ($got) { try { $ecMutex.ReleaseMutex() } catch { } } }
 
 try {
+    $missing = Test-PawnIo
+    if ($missing) { Write-Log "$missing, nichts getan"; return }
     Start-Sleep -Seconds $FirstDelaySec
-    $got = Enter-EcMutex
-    try { Start-Driver; Invoke-Check 'Pruefung 1:' } finally { Stop-Driver; Exit-EcMutex $got }
+    Invoke-LockedCheck 'Pruefung 1:'
     if ($SecondCheckSec -gt 0) {
         Start-Sleep -Seconds $SecondCheckSec
-        $got = Enter-EcMutex
-        try { Start-Driver; Invoke-Check 'Pruefung 2:' } finally { Stop-Driver; Exit-EcMutex $got }
+        Invoke-LockedCheck 'Pruefung 2:'
     }
 }
 catch { Write-Log "FEHLER: $($_.Exception.Message)" }
 finally {
-    $svc = Get-Service inpoutx64 -ErrorAction SilentlyContinue
-    if ($svc -and $svc.StartType -ne 'Disabled') { & sc.exe config inpoutx64 start= disabled | Out-Null; Write-Log 'Treiber nachtraeglich deaktiviert' }
     # keep the log short
     $all = @(Get-Content $logFile -ErrorAction SilentlyContinue)
     if ($all.Count -gt 300) { $all | Select-Object -Last 200 | Set-Content $logFile -Encoding UTF8 }

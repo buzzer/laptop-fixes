@@ -42,24 +42,29 @@ Eine geplante Aufgabe **„EC Wake Fix“** (läuft als SYSTEM) reagiert auf die
 2. **Nur wenn `0x40 = 0x00`** (Hängerzustand) holt es `_REG` nach: `0x11 → 0x40` (Befehl 0x81), danach Befehl `0x86`.
 3. Sonst wird nichts geschrieben. Jede Prüfung wird protokolliert in `C:\ProgramData\EcWakeFix\ec-wake-fix.log`.
 
-Andere Schreibzugriffe als diese beiden sind im Code gesperrt.
+Andere Schreibzugriffe als diese beiden sind im Code gesperrt (zusätzlich zur Port-Sperre im PawnIO-Modul).
 
 ### Live-Anzeige der Lüfter (`fan-monitor.ps1`)
 [`fan-monitor.ps1`](fan-monitor.ps1) liest alle 2 s Drehzahl von Lüfter 1 (`0x76/0x77`) und Lüfter 2 (`0x79/0x7A`),
 die EC-Temperatur (`0x70`) und `0x40` und gibt je Messung eine JSON-Zeile aus. Es ist **nur lesend** (Befehl 0x80).
 Die Oberfläche [../nbook-hx-control](../nbook-hx-control/) startet es für ihre Live-Anzeige. Einzeltest als Administrator:
 `powershell -ExecutionPolicy Bypass -File .\fan-monitor.ps1 -Once`.
-- Es startet `inpoutx64` nur, solange es läuft, setzt den Starttyp sofort wieder auf *deaktiviert* und stoppt den Treiber am Ende.
-- Das Geräte-Handle ist nur während einer Messung offen. Alle EC-Zugriffe (Monitor und Fix) laufen über den Mutex
-  `Global\NbookHxEcAccess`. Der Fix hält ihn für seine ganze Prüfung und hat Vorrang; der Monitor wartet höchstens 100 ms
+- Das PawnIO-Handle ist nur während einer Messung offen. Alle EC-Zugriffe (Monitor und Fix) halten die Mutexe
+  `Global\NbookHxEcAccess` (eigener) und `Global\Access_EC` (gemeinsame Konvention der PawnIO-Programme, z. B.
+  LibreHardwareMonitor). Der Fix hält sie für seine ganze Prüfung und hat Vorrang; der Monitor wartet höchstens 100 ms
   und lässt die Messung sonst aus.
 - **Nach einem Update** dieses Ordners einmal `install.ps1` ausführen (in der App: EC Wake Fix aus- und wieder einschalten),
-  damit die Kopie in `C:\ProgramData\EcWakeFix\` den Mutex ebenfalls nutzt.
+  damit die Kopie in `C:\ProgramData\EcWakeFix\` auf demselben Stand ist.
 
 ### Voraussetzung
-- Der Kernel-Treiber **`inpoutx64.sys`** (InpOutx64 von Highresolution Enterprises, signiert „Red Fox UK Limited“) muss
-  als Dienst `inpoutx64` installiert sein. Er ist **nicht** Teil dieses Repos. Auf dem Testgerät war er vom Hersteller vorinstalliert.
-- Das Skript startet den Treiber nur für die Dauer einer Prüfung (wenige Sekunden) und setzt ihn danach wieder auf *deaktiviert*.
+- **PawnIO** muss installiert sein (Installer von [pawnio.eu](https://pawnio.eu) bzw.
+  [PawnIO.Setup](https://github.com/namazso/PawnIO.Setup/releases); LibreHardwareMonitor bringt ihn ebenfalls mit).
+  Der Treiber ist von Microsoft signiert. Getestet mit PawnIO 2.1.0.
+- Das signierte Modul **`LpcACPIEC.bin`** aus [PawnIO.Modules](https://github.com/namazso/PawnIO.Modules/releases)
+  (LGPL-2.1, Lizenztext in `LpcACPIEC-COPYING.txt`) liegt in diesem Ordner (Release 0.2.12); `install.ps1` kopiert es mit. Es erlaubt nur Byte-Zugriffe auf die EC-Ports
+  0x62/0x66, keinen Speicherzugriff und keine anderen Ports.
+- Der gemeinsame Zugriffscode liegt in [`ec-pawnio.ps1`](ec-pawnio.ps1).
+- Früher lief der Zugriff über `inpoutx64.sys`. Der Treiber wird nicht mehr gebraucht und kann deinstalliert werden.
 
 ### Installation (als Administrator)
 ```powershell
@@ -68,7 +73,7 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1
 Legt `C:\ProgramData\EcWakeFix` an (nur SYSTEM/Administratoren dürfen schreiben, weil das Skript als SYSTEM läuft)
 und registriert die Aufgabe. Probelauf: `Start-ScheduledTask -TaskName 'EC Wake Fix'`, dann das Protokoll ansehen.
 Im fehlerfreien Zustand steht dort „kein Haenger, nichts getan“.
-Prüfen (nur lesend, als Administrator): `status.ps1` zeigt Aufgabe, Skript, `inpoutx64` und die letzten Protokollzeilen;
+Prüfen (nur lesend, als Administrator): `status.ps1` zeigt Aufgabe, Skript und Modul, PawnIO und die letzten Protokollzeilen;
 `status.ps1 -AsJson` liefert das maschinenlesbar für die Oberfläche [../nbook-hx-control](../nbook-hx-control/).
 
 ### Entfernen (als Administrator)
@@ -77,12 +82,12 @@ powershell -ExecutionPolicy Bypass -File .\uninstall.ps1
 ```
 
 ## Risiken
-- `inpoutx64.sys` gilt als **verwundbarer Treiber**: Solange er läuft, kann jeder Prozess mit Adminrechten Ports und
-  physischen Speicher ansprechen. Der Fix hält dieses Fenster auf wenige Sekunden pro Aufwachen klein.
+- Über PawnIO mit `LpcACPIEC` kann jeder Prozess mit Adminrechten die EC-Ports 0x62/0x66 ansprechen, aber keine
+  anderen Ports und keinen physischen Speicher. Das ist deutlich enger als das frühere `inpoutx64.sys`.
 - Der Fix schreibt in den EC: nur dieselben Werte, die die Firmware beim Start selbst setzt, und nur im erkannten Hängerzustand.
   Falls der EC sich trotzdem merkwürdig verhält: herunterfahren, Netzteil kurz trennen, neu starten.
-- Unter aktivem HVCI liefert der MMIO-Weg (EC-RAM bei `0xFEFF0400`) über inpoutx64 nur Nullen. Deshalb nutzt der Fix die Ports 0x62/0x66.
-  Gleichzeitige Zugriffe von Windows können einzelne Lesungen stören. Das Skript wiederholt sie und bricht im Zweifel ohne Schreiben ab.
+- Der Fix nutzt die Ports 0x62/0x66 (der MMIO-Weg zum EC-RAM bei `0xFEFF0400` lieferte unter HVCI nur Nullen).
+  Der ACPI-EC-Treiber von Windows kennt die Mutexe nicht; gleichzeitige Zugriffe von Windows können einzelne Lesungen stören. Das Skript wiederholt sie und bricht im Zweifel ohne Schreiben ab.
 - Nur für dieses Gerät mit diesem BIOS getestet. Nach einem BIOS-Update den Fix entfernen und neu prüfen.
 
 ## Analysewerkzeuge (`analysis/tools`)

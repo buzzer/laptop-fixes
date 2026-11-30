@@ -5,8 +5,11 @@ $src = Split-Path -Parent $MyInvocation.MyCommand.Path
 $dst = 'C:\ProgramData\EcWakeFix'
 $taskName = 'EC Wake Fix'
 
+if (-not (Get-Service PawnIO -ErrorAction SilentlyContinue)) { throw 'PawnIO ist nicht installiert (Voraussetzung, siehe README).' }
+if (-not (Test-Path (Join-Path $src 'LpcACPIEC.bin'))) { throw 'LpcACPIEC.bin fehlt in diesem Ordner (siehe README).' }
+
 New-Item -ItemType Directory -Force $dst | Out-Null
-Copy-Item (Join-Path $src 'ec-wake-fix.ps1') $dst -Force
+foreach ($f in 'ec-wake-fix.ps1', 'ec-pawnio.ps1', 'LpcACPIEC.bin') { Copy-Item (Join-Path $src $f) $dst -Force }
 
 # Only SYSTEM and Administrators may modify the folder (the script runs as SYSTEM).
 $acl = New-Object System.Security.AccessControl.DirectorySecurity
