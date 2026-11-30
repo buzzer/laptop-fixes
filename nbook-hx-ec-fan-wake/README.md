@@ -44,6 +44,18 @@ Eine geplante Aufgabe **„EC Wake Fix“** (läuft als SYSTEM) reagiert auf die
 
 Andere Schreibzugriffe als diese beiden sind im Code gesperrt.
 
+### Live-Anzeige der Lüfter (`fan-monitor.ps1`)
+[`fan-monitor.ps1`](fan-monitor.ps1) liest alle 2 s Drehzahl von Lüfter 1 (`0x76/0x77`) und Lüfter 2 (`0x79/0x7A`),
+die EC-Temperatur (`0x70`) und `0x40` und gibt je Messung eine JSON-Zeile aus. Es ist **nur lesend** (Befehl 0x80).
+Die Oberfläche [../nbook-hx-control](../nbook-hx-control/) startet es für ihre Live-Anzeige. Einzeltest als Administrator:
+`powershell -ExecutionPolicy Bypass -File .\fan-monitor.ps1 -Once`.
+- Es startet `inpoutx64` nur, solange es läuft, setzt den Starttyp sofort wieder auf *deaktiviert* und stoppt den Treiber am Ende.
+- Das Geräte-Handle ist nur während einer Messung offen. Alle EC-Zugriffe (Monitor und Fix) laufen über den Mutex
+  `Global\NbookHxEcAccess`. Der Fix hält ihn für seine ganze Prüfung und hat Vorrang; der Monitor wartet höchstens 100 ms
+  und lässt die Messung sonst aus.
+- **Nach einem Update** dieses Ordners einmal `install.ps1` ausführen (in der App: EC Wake Fix aus- und wieder einschalten),
+  damit die Kopie in `C:\ProgramData\EcWakeFix\` den Mutex ebenfalls nutzt.
+
 ### Voraussetzung
 - Der Kernel-Treiber **`inpoutx64.sys`** (InpOutx64 von Highresolution Enterprises, signiert „Red Fox UK Limited“) muss
   als Dienst `inpoutx64` installiert sein. Er ist **nicht** Teil dieses Repos. Auf dem Testgerät war er vom Hersteller vorinstalliert.

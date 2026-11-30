@@ -99,12 +99,35 @@ function Invoke-Check([string]$tag) {
 function Start-Driver { & sc.exe config inpoutx64 start= demand | Out-Null; & sc.exe start inpoutx64 | Out-Null; Start-Sleep -Milliseconds 800; $e = [EcFix]::Open(); if ($e) { throw $e } }
 function Stop-Driver { [EcFix]::Close(); & sc.exe stop inpoutx64 | Out-Null; Start-Sleep -Milliseconds 300; & sc.exe config inpoutx64 start= disabled | Out-Null }
 
+# Mutex shared with fan-monitor.ps1 (live fan display of the app): serializes all EC accesses.
+# SYSTEM and Administrators get full access, so the app (administrator) can open it even if this script created it.
+$ecMutex = $null
+try {
+    $sec = New-Object System.Security.AccessControl.MutexSecurity
+    foreach ($sid in 'S-1-5-18', 'S-1-5-32-544') {
+        $sec.AddAccessRule((New-Object System.Security.AccessControl.MutexAccessRule((New-Object System.Security.Principal.SecurityIdentifier $sid), 'FullControl', 'Allow')))
+    }
+    $created = $false
+    $ecMutex = New-Object System.Threading.Mutex($false, 'Global\NbookHxEcAccess', [ref]$created, $sec)
+} catch { Write-Log "Mutex nicht verfuegbar: $($_.Exception.Message)" }
+# The fix has priority: if the mutex is not obtained within 10 s, check anyway.
+function Enter-EcMutex {
+    if (-not $ecMutex) { return $false }
+    $got = $false
+    try { $got = $ecMutex.WaitOne(10000) } catch [System.Threading.AbandonedMutexException] { $got = $true }
+    if (-not $got) { Write-Log 'Mutex nicht erhalten, pruefe trotzdem' }
+    $got
+}
+function Exit-EcMutex([bool]$got) { if ($got) { try { $ecMutex.ReleaseMutex() } catch { } } }
+
 try {
     Start-Sleep -Seconds $FirstDelaySec
-    try { Start-Driver; Invoke-Check 'Pruefung 1:' } finally { Stop-Driver }
+    $got = Enter-EcMutex
+    try { Start-Driver; Invoke-Check 'Pruefung 1:' } finally { Stop-Driver; Exit-EcMutex $got }
     if ($SecondCheckSec -gt 0) {
         Start-Sleep -Seconds $SecondCheckSec
-        try { Start-Driver; Invoke-Check 'Pruefung 2:' } finally { Stop-Driver }
+        $got = Enter-EcMutex
+        try { Start-Driver; Invoke-Check 'Pruefung 2:' } finally { Stop-Driver; Exit-EcMutex $got }
     }
 }
 catch { Write-Log "FEHLER: $($_.Exception.Message)" }
