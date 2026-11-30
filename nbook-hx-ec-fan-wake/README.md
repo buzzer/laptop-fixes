@@ -5,7 +5,7 @@
 - AMD Ryzen 9 6900HX / Radeon 680M, Windows 11 (VBS/HVCI aktiv)
 
 ## Problem
-Nach dem Aufwachen aus **Modern Standby** (und laut Nutzerbeobachtung auch aus dem Ruhezustand) regeln die Lüfter nicht
+Nach dem Aufwachen aus **Modern Standby** und aus dem **Ruhezustand** (am 2026-11-30 bestätigt) regeln die Lüfter nicht
 mehr hoch. Die CPU erreicht unter Last bis ~100 °C. Nur ein Kaltstart behebt das. Windows steuert die Lüfter nicht
 (Thermozone ohne `_ACx`/`_PSV`), die Regelung liegt allein im Embedded Controller (EC).
 
@@ -38,9 +38,14 @@ Eine geplante Aufgabe **„EC Wake Fix“** (läuft als SYSTEM) reagiert auf die
 *Kernel-Power 507* (Modern Standby) und *Power-Troubleshooter 1* (Standby/Ruhezustand) und startet
 [`ec-wake-fix.ps1`](ec-wake-fix.ps1):
 
-1. 5 s und 45 s nach dem Aufwachen wird EC-RAM `0x40` gelesen (ACPI-EC-Protokoll, Befehl 0x80).
-2. **Nur wenn `0x40 = 0x00`** (Hängerzustand) holt es `_REG` nach: `0x11 → 0x40` (Befehl 0x81), danach Befehl `0x86`.
-3. Sonst wird nichts geschrieben. Jede Prüfung wird protokolliert in `C:\ProgramData\EcWakeFix\ec-wake-fix.log`.
+1. 5 s und 45 s nach dem Aufwachen holt es jeweils `_REG` nach: EC-RAM `0x40` lesen (Befehl 0x80), **nur wenn `0x40 = 0x00`**
+   `0x11 → 0x40` schreiben (Befehl 0x81), danach **immer** den Befehl `0x86` senden.
+2. Antwortet der EC beim Lesen nicht, wird nichts geschrieben. Jede Prüfung wird protokolliert in
+   `C:\ProgramData\EcWakeFix\ec-wake-fix.log` (0x40 und Lüfterstufen vorher, Ergebnis, Werte danach).
+
+Warum 0x86 immer: Ein lesbares Merkmal für den Hänger gibt es nicht. Nach dem **Ruhezustand** bleibt 0x40 auf 0x11,
+der EC hängt aber trotzdem (Test 2026-11-30: Stufen fest 58/76, der Fix mit der alten Bedingung tat nichts). Die Firmware
+selbst sendet 0x86 bei jedem Start; an einem hängenden EC stellt er sofort die volle Lüfterkurve wieder her.
 
 Andere Schreibzugriffe als diese beiden sind im Code gesperrt (zusätzlich zur Port-Sperre im PawnIO-Modul).
 
@@ -72,7 +77,7 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1
 ```
 Legt `C:\ProgramData\EcWakeFix` an (nur SYSTEM/Administratoren dürfen schreiben, weil das Skript als SYSTEM läuft)
 und registriert die Aufgabe. Probelauf: `Start-ScheduledTask -TaskName 'EC Wake Fix'`, dann das Protokoll ansehen.
-Im fehlerfreien Zustand steht dort „kein Haenger, nichts getan“.
+Dort steht je Prüfung z. B. „0x40=0x11 0x11 0x11, Luefter 0/0; 0x11->0x40: nicht noetig; 0x86: ok ; danach …“.
 Prüfen (nur lesend, als Administrator): `status.ps1` zeigt Aufgabe, Skript und Modul, PawnIO und die letzten Protokollzeilen;
 `status.ps1 -AsJson` liefert das maschinenlesbar für die Oberfläche [../nbook-hx-control](../nbook-hx-control/).
 
@@ -84,7 +89,8 @@ powershell -ExecutionPolicy Bypass -File .\uninstall.ps1
 ## Risiken
 - Über PawnIO mit `LpcACPIEC` kann jeder Prozess mit Adminrechten die EC-Ports 0x62/0x66 ansprechen, aber keine
   anderen Ports und keinen physischen Speicher. Das ist deutlich enger als das frühere `inpoutx64.sys`.
-- Der Fix schreibt in den EC: nur dieselben Werte, die die Firmware beim Start selbst setzt, und nur im erkannten Hängerzustand.
+- Der Fix schreibt in den EC: nur dieselben Werte, die die Firmware beim Start selbst setzt. Den Befehl 0x86 sendet er nach
+  jedem Aufwachen zweimal, auch wenn der EC nicht hängt. Direkt danach kann die Lüfterstufe kurz auf 0 fallen und regelt dann neu.
   Falls der EC sich trotzdem merkwürdig verhält: herunterfahren, Netzteil kurz trennen, neu starten.
 - Der Fix nutzt die Ports 0x62/0x66 (der MMIO-Weg zum EC-RAM bei `0xFEFF0400` lieferte unter HVCI nur Nullen).
   Der ACPI-EC-Treiber von Windows kennt die Mutexe nicht; gleichzeitige Zugriffe von Windows können einzelne Lesungen stören. Das Skript wiederholt sie und bricht im Zweifel ohne Schreiben ab.

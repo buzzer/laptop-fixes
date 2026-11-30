@@ -93,8 +93,12 @@ Das deckt sich mit allen Beobachtungen (Fehler nach S0ix **und** S4, Behebung nu
 ## Automatischer Workaround „EC Wake Fix“ (Ordner `../`)
 - Geplante Aufgabe als SYSTEM, ausgelöst durch Kernel-Power 507 (Modern Standby) und Power-Troubleshooter 1 (auch Ruhezustand).
 - Skript `C:\ProgramData\EcWakeFix\ec-wake-fix.ps1` (Ordner nur für SYSTEM/Administratoren beschreibbar), Protokoll `ec-wake-fix.log` daneben.
-- Prüft 5 s und 45 s nach dem Aufwachen EC[0x40]. **Nur wenn 0x40 = 0x00:** 0x11 → 0x40, dann Befehl 0x86, also wie `_REG`.
-  Sonst wird nichts geschrieben. inpoutx64 läuft nur während der Prüfung und ist danach wieder deaktiviert.
+- Prüft 5 s und 45 s nach dem Aufwachen EC[0x40]. ~~Nur wenn 0x40 = 0x00:~~ 0x11 → 0x40, dann Befehl 0x86, also wie `_REG`.
+  (Stand 2026-11-29; seit 2026-11-30 geändert, siehe unten.)
+- **Ruhezustand-Test 2026-11-30 (über PawnIO):** Aufwachen 15:25:51 (Power-Troubleshooter 1). Beide Prüfungen lasen
+  0x40 = 0x11 und schrieben nichts. Lüfterstufen 51/51, dann fest 58/76: **Hänger trotz 0x40 = 0x11.** Deckt sich mit
+  Schreibtest 2 (Hänger bei 0x40 = 0x11). 0x40 ist kein verlässliches Merkmal; TSSR (0x66) auch nicht (im Hänger 0 oder 15).
+- **Seit 2026-11-30:** Der Fix setzt 0x11 → 0x40 nur bei 0x00, sendet 0x86 aber bei **beiden** Prüfungen **immer**.
 - Entfernen: `..\uninstall.ps1` als Administrator.
 - **Praxistest 2026-11-29:** Aufwachen 14:38:35 → 14:38:43 „Hänger erkannt; 0x11→0x40: ok; 0x86: ok“. Im Lasttest danach (`data/wakefix-test.csv`)
   Stufen 57 → 67 → 96 → 102–104/121–123, ≈ 3200/3300 U/min bei 67 °C und 35 W. Beim Abkühlen zurück auf 57/75. Treiber danach deaktiviert.

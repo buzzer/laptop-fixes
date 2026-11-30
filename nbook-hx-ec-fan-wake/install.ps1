@@ -34,7 +34,7 @@ $queryEsc = [System.Security.SecurityElement]::Escape($query)
 $xml = @"
 <?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.4" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
-  <RegistrationInfo><Description>Holt nach dem Aufwachen die Lueftersteuerung des EC zurueck (ACPI _REG nachholen: EC[0x40]=0x11, Befehl 0x86). Nur wenn EC[0x40]=0x00. Protokoll: $dst\ec-wake-fix.log</Description></RegistrationInfo>
+  <RegistrationInfo><Description>Holt nach dem Aufwachen die Lueftersteuerung des EC zurueck (ACPI _REG nachholen: EC[0x40]=0x11 falls 0x00, Befehl 0x86 immer). Protokoll: $dst\ec-wake-fix.log</Description></RegistrationInfo>
   <Triggers>
     <EventTrigger><Enabled>true</Enabled><Subscription>$queryEsc</Subscription></EventTrigger>
   </Triggers>
