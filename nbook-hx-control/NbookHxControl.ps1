@@ -59,6 +59,22 @@ $global:App = @{
     Theme    = $Theme       # auto | light | dark
     Dark     = $null        # theme currently applied
     Ticks    = 0
+    Counts   = $null        # option counter of the last panel build (self-test)
+    # Live fan display: fan-monitor.ps1 runs as a child process in its own runspace and writes JSON lines to Queue.
+    Fan      = @{
+        Queue   = New-Object System.Collections.Concurrent.ConcurrentQueue[string]
+        PS      = $null          # runspace running the child process
+        Handle  = $null
+        Event   = $null          # EventWaitHandle that tells the child to stop
+        Runs    = 0              # counter for unique event names
+        Enabled = $true          # state of the "Live" check box
+        Ended   = $false         # child ended on its own (no automatic restart)
+        Resume  = $false         # restart after an action on EcWakeFix/Inpoutx64
+        Last    = $null          # last parsed sample (PSCustomObject)
+        Text    = $null          # TextBlock in the fan group (recreated by Build-Measures)
+        Check   = $null          # CheckBox "Live"
+        Orphans = New-Object System.Collections.Generic.List[object]   # runspaces that did not stop in time
+    }
 }
 
 # Color palettes, applied as window resources; all styles use them via DynamicResource.
@@ -172,6 +188,26 @@ $global:App.StatusJob = {
     }
     $result
 }
+# Runs fan-monitor.ps1 in a child powershell.exe; every stdout line (JSON) goes to the queue, stderr lines are
+# appended as {"Error":"..."} once the child has ended.
+$global:App.FanJob = {
+    param([string]$cmd, $queue)
+    $enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($cmd))
+    $psi = New-Object System.Diagnostics.ProcessStartInfo 'powershell.exe', "-NoProfile -NonInteractive -ExecutionPolicy Bypass -OutputFormat Text -EncodedCommand $enc"
+    $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
+    $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
+    $psi.StandardOutputEncoding = [Text.Encoding]::UTF8; $psi.StandardErrorEncoding = [Text.Encoding]::UTF8
+    $p = [System.Diagnostics.Process]::Start($psi)
+    $errTask = $p.StandardError.ReadToEndAsync()          # read stderr in parallel to avoid a pipe deadlock
+    while ($null -ne ($line = $p.StandardOutput.ReadLine())) { if ($line.Trim()) { $queue.Enqueue($line) } }
+    # The child stops the driver on exit; if it hangs, kill it (the start type of the driver is "disabled" anyway).
+    if (-not $p.WaitForExit(3000)) { try { $p.Kill() } catch { } }
+    if ($errTask.Wait(1000)) {
+        foreach ($l in ($errTask.Result -split "`r?`n")) {
+            if ($l.Trim() -and $l -notmatch '^#< CLIXML') { $queue.Enqueue((@{ Error = $l.Trim() } | ConvertTo-Json -Compress)) }
+        }
+    }
+}
 
 # Command text for a child process; paths in single quotes with embedded quotes doubled.
 function global:Get-ChildCommand([string]$rel, [string]$argText) {
@@ -220,6 +256,7 @@ function global:Invoke-Tick {
     if ($sb.Length -gt 0) { $global:App.Ctl.TxtLog.AppendText($sb.ToString()); $global:App.Ctl.TxtLog.ScrollToEnd() }
     $global:App.Ticks++
     if ($global:App.Ticks % 10 -eq 0) { Update-ThemeFromSystem }   # every 2 s: follow light/dark changes in Windows
+    Update-FanFromQueue
     if (-not $done) { return }
     $global:App.Job = $null
     $res = $null; $err = $null
@@ -228,6 +265,94 @@ function global:Invoke-Tick {
     $job.PS.Dispose()
     Set-Busy $false 'Bereit'
     & $job.OnDone $res $err
+}
+
+# --- live fan display ---
+# Starts fan-monitor.ps1 (only if the display is switched on and no monitor is running).
+function global:Start-FanMonitor {
+    $f = $global:App.Fan
+    if (-not $f.Enabled -or $f.PS) { return }
+    # A fresh event name per run, so a monitor that is still shutting down cannot be revived by a reset.
+    $f.Runs++
+    $name = "NbookHxFanStop_${PID}_$($f.Runs)"
+    $f.Event = New-Object System.Threading.EventWaitHandle($false, 'ManualReset', $name)
+    $f.Last = $null; $f.Ended = $false
+    $line = $null; while ($f.Queue.TryDequeue([ref]$line)) { }
+    $cmd = Get-ChildCommand 'nbook-hx-ec-fan-wake\fan-monitor.ps1' "-ParentPid $PID -StopEvent '$name'"
+    $ps = [powershell]::Create()
+    [void]$ps.AddScript($global:App.FanJob.ToString()); [void]$ps.AddArgument($cmd); [void]$ps.AddArgument($f.Queue)
+    $f.Handle = $ps.BeginInvoke()
+    $f.PS = $ps
+    Update-FanText
+}
+# Tells the monitor to stop and waits up to $waitMs; a runspace that is still busy is disposed later in Invoke-Tick.
+function global:Stop-FanMonitor([int]$waitMs = 3000) {
+    $f = $global:App.Fan
+    if ($f.PS) {
+        if ($f.Event) { [void]$f.Event.Set() }
+        $sw = [Diagnostics.Stopwatch]::StartNew()
+        while (-not $f.Handle.IsCompleted -and $sw.ElapsedMilliseconds -lt $waitMs) { Start-Sleep -Milliseconds 50 }
+        if ($f.Handle.IsCompleted) { $f.PS.Dispose() } else { $f.Orphans.Add($f.PS) }
+    }
+    if ($f.Event) { $f.Event.Dispose() }
+    $f.PS = $null; $f.Handle = $null; $f.Event = $null; $f.Last = $null
+    Update-FanText
+}
+# Called on every timer tick: reads the queued samples, cleans up finished runspaces, refreshes the text.
+function global:Update-FanFromQueue {
+    $f = $global:App.Fan
+    $ended = $f.PS -and $f.Handle.IsCompleted       # check before draining, so no sample is left behind
+    $changed = $false
+    $line = $null
+    while ($f.Queue.TryDequeue([ref]$line)) {
+        $o = $null
+        try { $o = $line | ConvertFrom-Json } catch { continue }
+        if (-not $o -or $o.Busy) { continue }        # wake fix holds the EC: keep the last value
+        $o | Add-Member -NotePropertyName Received -NotePropertyValue ([datetime]::Now) -Force
+        $f.Last = $o; $changed = $true
+    }
+    for ($i = $f.Orphans.Count - 1; $i -ge 0; $i--) {
+        $o = $f.Orphans[$i]
+        if ($o.InvocationStateInfo.State -ne 'Running') { $o.Dispose(); $f.Orphans.RemoveAt($i) }
+    }
+    if ($ended) {
+        # The monitor ended on its own (error, driver missing ...): no automatic restart; the check box restarts it.
+        try { $f.PS.Dispose() } catch { }
+        if ($f.Event) { $f.Event.Dispose() }
+        $f.PS = $null; $f.Handle = $null; $f.Event = $null; $f.Ended = $true
+        $changed = $true
+    }
+    if ($changed -or $global:App.Ticks % 5 -eq 0) { Update-FanText }
+}
+function global:Add-FanRun($tb, [string]$text, [string]$brushKey = '') {
+    $r = New-Object System.Windows.Documents.Run $text
+    if ($brushKey) { $r.SetResourceReference([System.Windows.Documents.TextElement]::ForegroundProperty, $brushKey) }
+    $tb.Inlines.Add($r)
+}
+# Sets the text of the fan row from the last sample; never rebuilds the panel.
+function global:Update-FanText {
+    $f = $global:App.Fan
+    $tb = $f.Text
+    if (-not $tb) { return }
+    $tb.Inlines.Clear()
+    $last = $f.Last
+    if (-not $f.Enabled) { Add-FanRun $tb 'Live-Anzeige aus' 'Sub'; return }
+    if ($last -and $last.Error) {
+        $t = "Lüfterdrehzahl nicht lesbar: $($last.Error)"
+        if ($f.Ended) { $t += ' (Live-Anzeige beendet)' }
+        Add-FanRun $tb $t 'Error'; return
+    }
+    if ($f.Ended -and -not $last) { Add-FanRun $tb 'Live-Anzeige beendet' 'Sub'; return }
+    if (-not $last) { Add-FanRun $tb 'Lüfterdrehzahl wird gelesen …' 'Sub'; return }
+    $v = { param($x) if ($null -eq $x) { '?' } else { [string]$x } }
+    Add-FanRun $tb ('Lüfter 1: {0} U/min · Lüfter 2: {1} U/min · EC-Temperatur {2} °C · EC-Regelung: ' -f (& $v $last.Rpm1), (& $v $last.Rpm2), (& $v $last.TempC))
+    if ($null -eq $last.Reg40) { Add-FanRun $tb '?' }
+    elseif ([int]$last.Reg40 -eq 0) { Add-FanRun $tb 'hängt (0x40 = 0x00)' 'Error' }
+    else { Add-FanRun $tb 'normal' }
+    $tail = " (Stand $($last.Time))"
+    if (([datetime]::Now - $last.Received).TotalSeconds -gt 10) { $tail += ' – veraltet' }
+    if ($f.Ended) { $tail += ' – Live-Anzeige beendet' }
+    Add-FanRun $tb $tail 'Sub'
 }
 
 # --- parameters ---
@@ -265,7 +390,13 @@ function global:Invoke-Measure($def, [string]$mode, $paramBoxes) {
             if ($exit -eq 0) { Write-AppLog ('[{0:HH:mm:ss}] fertig' -f (Get-Date)) }
             elseif ($null -eq $exit) { Write-AppLog ('[{0:HH:mm:ss}] Fehlgeschlagen (kein Exit-Code)' -f (Get-Date)) }
             else { Write-AppLog ('[{0:HH:mm:ss}] Fehlgeschlagen (Exit {1})' -f (Get-Date), $exit) }
+            if ($global:App.Fan.Resume) { $global:App.Fan.Resume = $false; Start-FanMonitor }
             Update-Status
+        }
+        # install/uninstall of the wake fix and the start type of inpoutx64 must not race the running fan monitor
+        if ($def.Id -eq 'EcWakeFix' -or $def.Id -eq 'Inpoutx64') {
+            $global:App.Fan.Resume = [bool]$global:App.Fan.PS
+            Stop-FanMonitor
         }
         Start-AppJob $global:App.RunChild @((Get-ChildCommand $script $argText), $global:App.Queue) $onDone ("Läuft: $(Split-Path -Leaf $script) $argText")
     } catch { Show-AppError $_ }
@@ -452,33 +583,89 @@ function global:New-MeasureRow($def, $m) {
     $grid
 }
 
+# Live fan row in the group of the EC wake fix: text (filled by Update-FanText) and the "Live" check box.
+function global:New-FanRow {
+    $f = $global:App.Fan
+    $grid = New-Object System.Windows.Controls.Grid
+    $grid.Margin = New-Object System.Windows.Thickness(24, 4, 4, 0)
+    foreach ($w in @((New-Object System.Windows.GridLength(1, [System.Windows.GridUnitType]::Star)), [System.Windows.GridLength]::Auto)) {
+        $cd = New-Object System.Windows.Controls.ColumnDefinition; $cd.Width = $w; [void]$grid.ColumnDefinitions.Add($cd)
+    }
+    $t = New-Text '' 12; $t.VerticalAlignment = 'Center'
+    [System.Windows.Controls.Grid]::SetColumn($t, 0); [void]$grid.Children.Add($t)
+    $cb = New-Object System.Windows.Controls.CheckBox
+    $cb.Content = 'Live'; $cb.VerticalAlignment = 'Center'; $cb.Margin = New-Object System.Windows.Thickness(8, 0, 0, 0)
+    $cb.ToolTip = 'Drehzahlen alle 2 s aus dem Embedded Controller lesen. Startet dafür den Treiber inpoutx64; der Starttyp bleibt deaktiviert.'
+    $cb.SetResourceReference([System.Windows.Controls.Control]::ForegroundProperty, 'Fg')
+    $cb.IsChecked = $f.Enabled            # set before the handlers, so building the row does not toggle anything
+    $cb.Add_Checked({ try { $global:App.Fan.Enabled = $true; Start-FanMonitor } catch { Show-AppError $_ } })
+    $cb.Add_Unchecked({ try { $global:App.Fan.Enabled = $false; Stop-FanMonitor } catch { Show-AppError $_ } })
+    [System.Windows.Controls.Grid]::SetColumn($cb, 1); [void]$grid.Children.Add($cb)
+    $f.Text = $t; $f.Check = $cb
+    Update-FanText
+    $global:App.Built.Add(('FanRow           live={0}' -f $(if ($f.Enabled) { 'an' } else { 'aus' })))
+    $grid
+}
+
+# Option counter above the button bar.
+function global:Update-Summary($counts) {
+    $main = $global:App.Ctl.TxtSummary
+    $main.Text = '{0} von {1} Optionen eingeschaltet' -f $counts.On, $counts.Possible
+    $parts = @()
+    if ($counts.OptPossible -gt 0) { $parts += 'davon optional: {0} von {1}' -f $counts.OptOn, $counts.OptPossible }
+    if ($counts.NotAvailable -gt 0) { $parts += '{0} nicht verfügbar' -f $counts.NotAvailable }
+    if ($counts.Pending -eq 1) { $parts += '1 wirkt erst nach Neustart' }
+    elseif ($counts.Pending -gt 1) { $parts += '{0} wirken erst nach Neustart' -f $counts.Pending }
+    if ($counts.Unknown -gt 0) { $parts += '{0} unbekannt (Status nicht lesbar)' -f $counts.Unknown }
+    $global:App.Ctl.TxtSummaryDetail.Text = $parts -join ' · '
+    # accent color when every available required (non-optional) option is on
+    $allOn = $counts.Unknown -eq 0 -and $counts.ReqOn -eq $counts.ReqPossible
+    $main.SetResourceReference([System.Windows.Controls.TextBlock]::ForegroundProperty, $(if ($allOn) { 'Accent' } else { 'Fg' }))
+}
+
 # Rebuilds all group boxes from the last status.
 function global:Build-Measures {
     $panel = $global:App.Ctl.PanelMeasures
     $panel.Children.Clear()
     $global:App.Built.Clear()
+    $global:App.Fan.Text = $null; $global:App.Fan.Check = $null
     $infoShown = @{}
     $anyPending = $false
+    $counts = @{ On = 0; Possible = 0; NotAvailable = 0; Unknown = 0; Pending = 0; OptOn = 0; OptPossible = 0; ReqOn = 0; ReqPossible = 0 }
     foreach ($g in $global:App.Groups) {
         $box = New-Object System.Windows.Controls.GroupBox
         $box.Header = $g.Name; $box.Margin = New-Object System.Windows.Thickness(6)
         $sp = New-Object System.Windows.Controls.StackPanel
         $box.Content = $sp
         [void]$panel.Children.Add($box)
+        $defs = @($global:App.Catalog | Where-Object { $_.Group -eq $g.Name })
         $st = $global:App.Status[$g.Fix]
         if (-not $st -or $st.Error) {
             $msg = if ($st) { $st.Error } else { 'Kein Status gelesen.' }
             [void]$sp.Children.Add((New-Text $msg 12 'Error'))
             $global:App.Built.Add("$($g.Name): FEHLER $msg")
+            $counts.Unknown += $defs.Count       # only this group's own catalog entries
             continue
         }
         $data = $st.Data
-        foreach ($def in @($global:App.Catalog | Where-Object { $_.Group -eq $g.Name })) {
+        foreach ($def in $defs) {
             $m = @($data.Measures) | Where-Object { $_.Id -eq $def.Id } | Select-Object -First 1
-            if (-not $m) { [void]$sp.Children.Add((New-Text "Maßnahme $($def.Id) fehlt im Status." 12 'Error')); continue }
-            if ($m.RebootPending) { $anyPending = $true }
+            if (-not $m) {
+                [void]$sp.Children.Add((New-Text "Maßnahme $($def.Id) fehlt im Status." 12 'Error'))
+                $counts.Unknown++
+                continue
+            }
+            if ($m.RebootPending) { $anyPending = $true; $counts.Pending++ }
+            if ($m.Present) {
+                $counts.Possible++
+                $on = [bool]$m.Active
+                if ($on) { $counts.On++ }
+                if ($def.Optional) { $counts.OptPossible++; if ($on) { $counts.OptOn++ } }
+                else { $counts.ReqPossible++; if ($on) { $counts.ReqOn++ } }
+            } else { $counts.NotAvailable++ }
             [void]$sp.Children.Add((New-MeasureRow $def $m))
         }
+        if ($g.Fix -eq 'ec') { [void]$sp.Children.Add((New-FanRow)) }
         if (-not $infoShown[$g.Fix]) {
             $infoShown[$g.Fix] = $true
             foreach ($i in @($data.Info)) {
@@ -490,6 +677,8 @@ function global:Build-Measures {
         }
     }
     $global:App.Ctl.BtnReboot.Visibility = if ($anyPending) { 'Visible' } else { 'Collapsed' }
+    $global:App.Counts = $counts
+    Update-Summary $counts
 }
 
 # --- window ---
@@ -625,6 +814,8 @@ function global:Build-Measures {
     </Style>
   </Window.Resources>
   <DockPanel Background="{DynamicResource Bg}">
+    <TextBlock x:Name="TxtSummary" DockPanel.Dock="Top" Margin="10,10,10,0" FontSize="18" FontWeight="SemiBold" Text="Lese Status …"/>
+    <TextBlock x:Name="TxtSummaryDetail" DockPanel.Dock="Top" Margin="10,0,10,0" FontSize="12" Foreground="{DynamicResource Sub}" TextWrapping="Wrap"/>
     <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="8,8,8,4">
       <Button x:Name="BtnRefresh" Content="Aktualisieren" Padding="12,4" Margin="0,0,8,0"/>
       <Button x:Name="BtnReboot" Content="Jetzt neu starten" Padding="12,4" Margin="0,0,8,0" Visibility="Collapsed"
@@ -652,7 +843,7 @@ function global:Build-Measures {
 '@
 $win = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $xaml))
 $global:App.Win = $win
-$names = 'BtnRefresh', 'BtnReboot', 'TxtStatus', 'PanelMeasures', 'TxtLog', 'TxtDiag', 'TxtFixLogs'
+$names = 'TxtSummary', 'TxtSummaryDetail', 'BtnRefresh', 'BtnReboot', 'TxtStatus', 'PanelMeasures', 'TxtLog', 'TxtDiag', 'TxtFixLogs'
 foreach ($n in $names) { $global:App.Ctl[$n] = $win.FindName($n) }
 $missing = @($names | Where-Object { $null -eq $global:App.Ctl[$_] })
 if ($missing) { throw "XAML-Elemente fehlen: $($missing -join ', ')" }
@@ -677,6 +868,11 @@ if ($NoShow) {
         if ($st.Error) { "Status ${fix}: FEHLER $($st.Error)" } else { "Status ${fix}: $(@($st.Data.Measures).Count) Massnahmen" }
     }
     'Zeilen:'; $global:App.Built | ForEach-Object { "  $_" }
+    "Lüfterzeile: $(if (@($global:App.Built | Where-Object { $_ -like 'FanRow *' }).Count -gt 0) { 'vorhanden' } else { 'fehlt' })"
+    "Zusammenfassung: $($global:App.Ctl.TxtSummary.Text) | $($global:App.Ctl.TxtSummaryDetail.Text)"
+    $c = $global:App.Counts
+    $sum = $c.Possible + $c.NotAvailable + $c.Unknown
+    "Zählprüfung: möglich $($c.Possible) + nicht verfügbar $($c.NotAvailable) + unbekannt $($c.Unknown) = $sum (Katalog $($global:App.Catalog.Count)): $(if ($sum -eq $global:App.Catalog.Count) { 'OK' } else { 'FEHLER' })"
     "Neustart-Knopf: $($global:App.Ctl.BtnReboot.Visibility)"
     "Diagnose: $(($global:App.Ctl.TxtDiag.Text -split "`n").Count) Zeilen, Logs der Fixes: $(($global:App.Ctl.TxtFixLogs.Text -split "`n").Count) Zeilen"
     "Theme: $(if ($global:App.Dark) { 'dunkel' } else { 'hell' })"
@@ -705,13 +901,19 @@ $global:App.Ctl.BtnReboot.Add_Click({
         }
     } catch { Show-AppError $_ }
 })
-$win.Add_ContentRendered({ try { Update-Status } catch { Show-AppError $_ } })
+$win.Add_ContentRendered({
+    try { Update-Status } catch { Show-AppError $_ }
+    try { Start-FanMonitor } catch { Show-AppError $_ }
+})
 $win.Add_Closing({
     param($sender, $e)
     if ($global:App.Job) {
         $e.Cancel = $true
         [void](Show-AppMessage 'Es läuft noch eine Aktion. Bitte warten, bis sie fertig ist.' 'OK' 'Information')
+        return
     }
+    # the window really closes: stop the fan monitor (it stops the driver)
+    try { Stop-FanMonitor } catch { }
 })
 
 $timer = New-Object System.Windows.Threading.DispatcherTimer

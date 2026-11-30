@@ -28,6 +28,16 @@ angehefteten Symbol und nicht als eigenes PowerShell-Symbol. Wird der Klon versc
 Entfernen: `install-shortcut.ps1 -Remove`, dann das Symbol per Rechtsklick von der Taskleiste lösen.
 
 ## Bedienung
+- **Zähler ganz oben:** z. B. „13 von 14 Optionen eingeschaltet“. Gezählt werden die Maßnahmen, die sich auf diesem Gerät
+  einschalten lassen (Gerät/Treiber vorhanden), davon die aktiven; die Zeile darunter nennt optionale, nicht verfügbare,
+  erst nach Neustart wirksame und nicht lesbare Maßnahmen. In Akzentfarbe, wenn alle nicht-optionalen Maßnahmen an sind.
+- **Live-Anzeige der Lüfter** (Gruppe „Lüfter nach dem Aufwachen“): Drehzahl beider Lüfter, EC-Temperatur und Zustand der
+  EC-Regelung, alle 2 s aus dem Embedded Controller gelesen ([`fan-monitor.ps1`](../nbook-hx-ec-fan-wake/fan-monitor.ps1),
+  nur lesend). „EC-Regelung: hängt (0x40 = 0x00)“ ist genau der Zustand, den der EC Wake Fix behebt. „veraltet“ heißt:
+  seit über 10 s kein neuer Wert (z. B. direkt nach dem Aufwachen, während der EC Wake Fix prüft).
+  Die Checkbox „Live“ (Standard: an, wird nicht gespeichert) schaltet die Anzeige ab. Der Treiber `inpoutx64` läuft nur,
+  solange die Live-Anzeige an ist; sein Starttyp bleibt dabei *deaktiviert*, die Maßnahme „inpoutx64 dauerhaft
+  deaktiviert“ bleibt also grün. Beim Schließen der App oder Abschalten der Anzeige wird er gestoppt.
 - **Farbpunkt je Maßnahme:**
   grün = aktiv, grau = nicht aktiv, hellgrau = Gerät/Treiber/Aufgabe nicht vorhanden, gelb = geändert, wirkt erst nach Neustart.
 - **Zeile darunter:** Ist- und Sollwert jeder Prüfung sowie ein Hinweis (z. B. warum „Ausschalten“ gesperrt ist).
