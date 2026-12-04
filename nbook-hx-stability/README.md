@@ -24,6 +24,7 @@
 | ~~SSD hängt > 30 s~~ | Storport 557 „IO took more than 30000 ms“ / 554 mehrfach | **Überholt (29.11.):** `RequestDuration_ms = 0`, die angebliche Wartezeit entspricht in 25 von 34 Fällen exakt der Zeit seit dem Aufwachen (bis 20,6 h) → Messartefakt nach Ruhezustand/Standby, kein SSD-Hänger. SMART und Kurztest fehlerfrei. Details: [analysis/SSD-Haenger.md](analysis/SSD-Haenger.md) |
 | Einfrieren 28.11. 19:35 | Dienste hängen, Registrierungs-Schreibfehler (Kernel-General 6), NTFS 55, 4 min nach einem harten Reset | Ursache offen, wahrscheinlich Folge des harten Resets. `chkdsk C: /scan` empfohlen |
 | Lüfterregelung nach dem Aufwachen | EC friert Lüfterkurve ein | siehe [../nbook-hx-ec-fan-wake](../nbook-hx-ec-fan-wake/) |
+| WLAN hängt nach dem Aufwachen | 04.12.: NDIS-Watchdog 0x15E (Miniport-OID hängt), ~1 min ohne Netz; Wi-Fi-Direct-Adapter scheitert beim Aufwachen (NDIS 10317); korrigierte PCIe-Fehler am WLAN-Port (WHEA 17) | Treiberproblem des Realtek 8821CE beim Aufwachen, kein Absturz. Wi-Fi Direct deaktiviert. Details: [analysis/WLAN.md](analysis/WLAN.md) |
 
 Ausgeschlossen bzw. unwahrscheinlich: Netzteil (Absturz auch auf Akku), Überhitzung (Abstürze bei 48–80 °C), CPU-Boost,
 Grafiktreiberversion, voller Arbeitsspeicher, defekte SSD, defekter Arbeitsspeicher (Windows-Speicherdiagnose „Erweitert“: ein vollständiger
@@ -106,6 +107,8 @@ powershell -ExecutionPolicy Bypass -File .\uninstall.ps1 -RemoveState    # zusä
 7. Diagnosewerkzeuge bei Bedarf: `winget install Microsoft.WinDbg`, `winget install smartmontools.smartmontools`,
    HWiNFO64 (Sensoren mit Logging in CSV).
 8. LM Studio: GPU-Schichten auf 0 (siehe Workaround).
+9. Optional: „Microsoft Wi-Fi Direct Virtual Adapter“ im Geräte-Manager deaktivieren, wenn Hotspot/Miracast nicht gebraucht werden
+   (siehe [analysis/WLAN.md](analysis/WLAN.md)).
 
 ## Analysewerkzeuge (`analysis/tools`)
 | Skript | Zweck |
