@@ -96,13 +96,15 @@ $global:App.Palettes = @{
 $global:App.StatusScripts = [ordered]@{
     ec        = 'nbook-hx-ec-fan-wake\status.ps1'
     refresh   = 'nbook-hx-refresh-rate-power\status.ps1'
+    charge    = 'nbook-hx-charge-limit\status.ps1'
     power     = 'nbook-hx-power-settings\status.ps1'
     stability = 'nbook-hx-stability\status.ps1'
 }
-$global:App.FixTitles = @{ ec = 'Lüfter nach dem Aufwachen'; refresh = 'Bildwiederholrate'; power = 'Energie'; stability = 'Stabilität' }
+$global:App.FixTitles = @{ ec = 'Lüfter nach dem Aufwachen'; refresh = 'Bildwiederholrate'; charge = 'Akku-Ladegrenze'; power = 'Energie'; stability = 'Stabilität' }
 $global:App.Groups = @(
     @{ Name = 'Lüfter nach dem Aufwachen'; Fix = 'ec' }
     @{ Name = 'Bildwiederholrate'; Fix = 'refresh' }
+    @{ Name = 'Akku-Ladegrenze'; Fix = 'charge' }
     @{ Name = 'Energie'; Fix = 'power' }
     @{ Name = 'Stabilität'; Fix = 'stability' }
     @{ Name = 'Stabilität (optional)'; Fix = 'stability' }
@@ -118,13 +120,16 @@ function New-Param([string]$key, [string]$label, [string]$kind, [string]$default
 function New-StabilityDef([string]$group, [string]$id, [string]$name, [bool]$reboot, [bool]$optional, [string]$tip, [string]$confirmOn = '', [string]$confirmOff = '') {
     New-Def $group $id $name 'nbook-hx-stability\apply.ps1' "-Measures $id" 'nbook-hx-stability\uninstall.ps1' "-Measures $id" $reboot $optional $tip @() $confirmOn $confirmOff
 }
-$ec = 'nbook-hx-ec-fan-wake'; $rr = 'nbook-hx-refresh-rate-power'; $pw = 'nbook-hx-power-settings'
+$ec = 'nbook-hx-ec-fan-wake'; $rr = 'nbook-hx-refresh-rate-power'; $pw = 'nbook-hx-power-settings'; $cl = 'nbook-hx-charge-limit'
 $global:App.Catalog = @(
     New-Def 'Lüfter nach dem Aufwachen' 'EcWakeFix' 'EC Wake Fix (Lüfterkurve nach Standby zurückholen)' "$ec\install.ps1" '' "$ec\uninstall.ps1" '' $false $false `
         'Aufgabe, die nach dem Aufwachen die Lüftersteuerung des Embedded Controllers zurückholt, wenn sie hängt.'
     New-Def 'Bildwiederholrate' 'RefreshRate' '60 Hz auf Akku / volle Rate am Netz' "$rr\install.ps1" '' "$rr\uninstall.ps1" '' $false $false `
         'Setzt das interne Display je nach Stromquelle auf die Soll-Bildwiederholrate (bei Anmeldung, Entsperren, Aufwachen und Wechsel der Stromquelle).' `
         @((New-Param 'AcHz' 'Netz Hz' 'achz' 'max'), (New-Param 'DcHz' 'Akku Hz' 'hz' '60'))
+    New-Def 'Akku-Ladegrenze' 'ChargeLimit' 'Laden begrenzen (Steckdose über Node-RED)' "$cl\install.ps1" '' "$cl\uninstall.ps1" '' $false $false `
+        'Meldet den Akkustand an Node-RED; das schaltet die Steckdose des Netzteils bei der oberen Grenze aus und bei der unteren wieder an. 100 = keine Grenze (z. B. vor einer Reise).' `
+        @((New-Param 'MaxPercent' 'aus bei %' 'pctmax' '80'), (New-Param 'MinPercent' 'an bei %' 'pctmin' '75'))
     New-Def 'Energie' 'NoModernStandby' 'Modern Standby aus' "$pw\apply.ps1" '-Measures NoModernStandby' "$pw\uninstall.ps1" '-Measures NoModernStandby' $true $false `
         'Bildschirm aus schickt das System nicht mehr in den Modern Standby, lange Aufgaben laufen weiter.' @() `
         'Ohne Modern Standby bleibt auf diesem Gerät nur der Ruhezustand (kein S3). Wirkt nach Neustart. Fortfahren?'
@@ -134,6 +139,9 @@ $global:App.Catalog = @(
     New-Def 'Energie' 'HibernateIdle' 'Ruhezustand nach' "$pw\apply.ps1" '-Measures HibernateIdle' "$pw\uninstall.ps1" '-Measures HibernateIdle' $false $false `
         'Zeit bis zum Ruhezustand bei Leerlauf in Minuten (0 = nie).' `
         @((New-Param 'HibernateAcMinutes' 'Netz min' 'min' '0'), (New-Param 'HibernateDcMinutes' 'Akku min' 'min' '30'))
+    New-Def 'Energie' 'EnergySaver' 'Energiesparmodus ab Akkustand' "$pw\apply.ps1" '-Measures EnergySaver' "$pw\uninstall.ps1" '-Measures EnergySaver' $false $false `
+        'Akkustand, ab dem Windows den Energiesparmodus einschaltet (dunkleres Display, gedrosselt). Unter der unteren Ladegrenze halten, sonst greift er in jeder Ladepause (0 = nie, 100 = immer auf Akku).' `
+        @((New-Param 'EnergySaverDcPercent' 'Akku %' 'pct' '73'))
     New-StabilityDef 'Stabilität' 'CrashDump' 'Kernel-Speicherabbild' $true $false 'Kernel-Abbild statt Minidump, lesbar mit WinDbg.'
     New-StabilityDef 'Stabilität' 'AmdUpdateTasks' 'AMD-Update-Aufgaben aus' $false $false 'Verhindert, dass AMD-Update-Aufgaben neuere Chipsatz- oder GPU-Treiber nachinstallieren.'
     New-StabilityDef 'Stabilität' 'GpioDriver' 'AMD-GPIO-Treiber 2.2.0.136 behalten' $true $false `
@@ -361,6 +369,9 @@ function global:Test-ParamValue([string]$kind, [string]$v) {
         'min'  { return $v -match '^\d+$' }
         'achz' { return $v -eq 'max' -or $v -match '^\d+$' }
         'hz'   { return $v -match '^\d+$' -and [int]$v -gt 0 }
+        'pct'    { return $v -match '^\d+$' -and [int]$v -le 100 }
+        'pctmax' { return $v -match '^\d+$' -and [int]$v -ge 50 -and [int]$v -le 100 }
+        'pctmin' { return $v -match '^\d+$' -and [int]$v -ge 20 -and [int]$v -le 99 }
     }
     $false
 }
@@ -442,7 +453,8 @@ function global:Update-TextTabs {
 
     $logs = New-Object System.Text.StringBuilder
     foreach ($x in @(@('ec', 'EC Wake Fix (C:\ProgramData\EcWakeFix\ec-wake-fix.log)'),
-                     @('refresh', 'Bildwiederholrate (%LOCALAPPDATA%\NbookHxRefreshRate\refresh-rate.log)'))) {
+                     @('refresh', 'Bildwiederholrate (%LOCALAPPDATA%\NbookHxRefreshRate\refresh-rate.log)'),
+                     @('charge', 'Akku-Ladegrenze (C:\ProgramData\NbookHxChargeLimit\charge-limit.log)'))) {
         [void]$logs.AppendLine("== $($x[1]) ==")
         $st = $global:App.Status[$x[0]]
         $lines = if ($st.Data) { @($st.Data.Log) } else { @() }

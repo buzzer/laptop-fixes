@@ -3,7 +3,8 @@
 ## Zweck
 Ein Fenster für alle Nbook-HX-Fixes in diesem Repo:
 [EC Wake Fix](../nbook-hx-ec-fan-wake/), [Bildwiederholrate](../nbook-hx-refresh-rate-power/),
-[Energieeinstellungen](../nbook-hx-power-settings/) und [Stabilität](../nbook-hx-stability/).
+[Akku-Ladegrenze](../nbook-hx-charge-limit/), [Energieeinstellungen](../nbook-hx-power-settings/) und
+[Stabilität](../nbook-hx-stability/).
 Es zeigt je Maßnahme den Ist-Zustand und schaltet sie ein oder aus.
 
 ## Start
@@ -43,7 +44,7 @@ Entfernen: `install-shortcut.ps1 -Remove`, dann das Symbol per Rechtsklick von d
   Der Tooltip am Namen erklärt die Maßnahme in einem Satz.
 - **Knöpfe:** „Einschalten“ bei nicht aktiven Maßnahmen, „Ausschalten“ bei aktiven.
 - **Parameter:** Bildschirm aus und Ruhezustand in Minuten (Netz/Akku, 0 = nie), Bildwiederholrate in Hz
-  (Netz: `max` oder Zahl, Akku: Zahl). Die Felder sind mit dem aktuellen Sollwert vorbelegt.
+  (Netz: `max` oder Zahl, Akku: Zahl), Ladegrenze in % (aus bei 50–100, an bei 20–99 und kleiner als „aus bei“). Die Felder sind mit dem aktuellen Sollwert vorbelegt.
   „Übernehmen“ schaltet die Maßnahme mit den neuen Werten erneut ein.
 - **Aktualisieren** liest den Status neu. Nach jeder Aktion passiert das automatisch.
 - **Tabs unten:**

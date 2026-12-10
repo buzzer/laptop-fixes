@@ -1,5 +1,5 @@
 # Applies the Nbook HX power settings (see README.md): Modern Standby off, display timeout,
-# hibernate after idle. Idempotent; remembers the original values in
+# hibernate after idle, energy saver threshold. Idempotent; remembers the original values in
 # C:\ProgramData\NbookHxPower\state.json so that uninstall.ps1 can restore them.
 # Run as administrator in Windows PowerShell 5.1:
 #   powershell -ExecutionPolicy Bypass -File .\apply.ps1                 # all measures
@@ -7,12 +7,16 @@
 #   powershell -ExecutionPolicy Bypass -File .\apply.ps1 -Measures DisplayTimeout,HibernateIdle
 [CmdletBinding(SupportsShouldProcess = $true)]
 param(
-    [ValidateSet('NoModernStandby', 'DisplayTimeout', 'HibernateIdle')]
-    [string[]]$Measures = @('NoModernStandby', 'DisplayTimeout', 'HibernateIdle'),
+    [ValidateSet('NoModernStandby', 'DisplayTimeout', 'HibernateIdle', 'EnergySaver')]
+    [string[]]$Measures = @('NoModernStandby', 'DisplayTimeout', 'HibernateIdle', 'EnergySaver'),
     [int]$DisplayAcMinutes = 3,
     [int]$DisplayDcMinutes = 3,
     [int]$HibernateAcMinutes = 0,     # 0 = never
-    [int]$HibernateDcMinutes = 30
+    [int]$HibernateDcMinutes = 30,
+    # Energy saver turns on automatically on battery at or below this level (0 = never, 100 = always).
+    # 73 = just below the lower limit of the charge limit (..\nbook-hx-charge-limit): a charge pause runs on battery
+    # between 75 and 80 %, and with "always" Windows would dim the display to 70 % and throttle in every pause.
+    [ValidateRange(0, 100)][int]$EnergySaverDcPercent = 73
 )
 $ErrorActionPreference = 'Stop'
 $principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
@@ -88,6 +92,19 @@ foreach ($m in $Measures) {
                 Say 'Warnung: Ruhezustand ist deaktiviert (powercfg /hibernate on), Zeitlimit hat keine Wirkung.'
             }
             Set-Timeout 'HibernateIdle' 'Ruhezustand nach' 'SUB_SLEEP' 'HIBERNATEIDLE' ($HibernateAcMinutes * 60) ($HibernateDcMinutes * 60)
+        }
+
+        'EnergySaver' {
+            # Only the battery value; the mains value stays as it is (energy saver does not turn on on mains).
+            $v = Get-PowerValue 'SUB_ENERGYSAVER' 'ESBATTTHRESHOLD'
+            if (-not $v) { throw 'Energiesparmodus-Einstellung ESBATTTHRESHOLD nicht lesbar.' }
+            Save-Original 'EnergySaver' $v
+            Set-StateMap 'Targets' 'EnergySaver' @{ ac = $v.ac; dc = $EnergySaverDcPercent }
+            if ($v.dc -eq $EnergySaverDcPercent) { Say "Energiesparmodus ab Akkustand ist bereits $EnergySaverDcPercent %." }
+            elseif ($PSCmdlet.ShouldProcess('ESBATTTHRESHOLD', "Akku $($v.dc) -> $EnergySaverDcPercent %")) {
+                Set-PowerValue 'SUB_ENERGYSAVER' 'ESBATTTHRESHOLD' $v.ac $EnergySaverDcPercent
+                Say "Energiesparmodus ab Akkustand -> $EnergySaverDcPercent % (vorher $($v.dc) %)."
+            }
         }
     }
 }

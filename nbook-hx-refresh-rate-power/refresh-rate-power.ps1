@@ -123,6 +123,15 @@ public static class RefreshFix {
 }
 '@
 
+# The charge limit (..\nbook-hx-charge-limit) switches the adapter off at the upper limit. That pause counts as mains,
+# otherwise the panel would change between 165 and 60 Hz on every charge cycle. Only a fresh state counts (agent running).
+function Test-ChargePause {
+    try {
+        $s = Get-Content 'C:\ProgramData\NbookHxChargeLimit\state.json' -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json
+        return [bool]$s.Pause -and (((Get-Date) - [datetime]$s.Time).TotalSeconds -lt 120)
+    } catch { return $false }
+}
+
 $dispResult = @{ 0 = 'OK'; 1 = 'NEUSTART_NOETIG'; -1 = 'FEHLGESCHLAGEN'; -2 = 'MODUS_UNGUELTIG'; -3 = 'REGISTRY_NICHT_GESCHRIEBEN'; -4 = 'FLAGS_UNGUELTIG'; -5 = 'PARAMETER_UNGUELTIG'; -6 = 'NICHT_ERLAUBT' }
 
 # Serialize: on wake several tasks fire at once (507, Power-Troubleshooter 1, often 105 and unlock).
@@ -147,7 +156,8 @@ try {
         if ($ac -eq 255) { Write-Log "Stromquelle unbekannt, nichts getan"; continue }
         $rates = [RefreshFix]::Rates($dev)
         $cur = [RefreshFix]::Current($dev)
-        $src = if ($ac -eq 1) { 'Netz' } else { 'Akku' }
+        if ($ac -eq 0 -and (Test-ChargePause)) { $ac = 1; $src = 'Netz (Ladepause)' }
+        else { $src = if ($ac -eq 1) { 'Netz' } else { 'Akku' } }
         $want = if ($ac -eq 1) { $AcHz } else { "$DcHz" }
         if ($want -eq 'max') { $target = ($rates | Measure-Object -Maximum).Maximum } else { $target = [int]$want }
         $info = "t+{0,2}s {1}: {2}x{3} Ist {4} Hz, Soll {5} Hz" -f $at, $src, $cur.dmPelsWidth, $cur.dmPelsHeight, $cur.dmDisplayFrequency, $target
