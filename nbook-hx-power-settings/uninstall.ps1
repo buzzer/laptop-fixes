@@ -5,8 +5,8 @@
 #   powershell -ExecutionPolicy Bypass -File .\uninstall.ps1 -RemoveState    # also delete the state folder
 [CmdletBinding(SupportsShouldProcess = $true)]
 param(
-    [ValidateSet('NoModernStandby', 'DisplayTimeout', 'HibernateIdle')]
-    [string[]]$Measures = @('NoModernStandby', 'DisplayTimeout', 'HibernateIdle'),
+    [ValidateSet('NoModernStandby', 'DisplayTimeout', 'HibernateIdle', 'EnergySaver')]
+    [string[]]$Measures = @('NoModernStandby', 'DisplayTimeout', 'HibernateIdle', 'EnergySaver'),
     [switch]$RemoveState
 )
 $ErrorActionPreference = 'Stop'
@@ -52,6 +52,11 @@ foreach ($m in $Measures) {
         'HibernateIdle' {
             if ((Has 'HibernateIdle') -and $s.HibernateIdle) {
                 if ($PSCmdlet.ShouldProcess('HIBERNATEIDLE', "Netz=$($s.HibernateIdle.ac) Akku=$($s.HibernateIdle.dc)")) { Set-PowerValue 'SUB_SLEEP' 'HIBERNATEIDLE' $s.HibernateIdle.ac $s.HibernateIdle.dc; Say 'Ruhezustand-Zeitlimit zurueckgesetzt.' }
+            }
+        }
+        'EnergySaver' {
+            if ((Has 'EnergySaver') -and $s.EnergySaver) {
+                if ($PSCmdlet.ShouldProcess('ESBATTTHRESHOLD', "Netz=$($s.EnergySaver.ac) Akku=$($s.EnergySaver.dc)")) { Set-PowerValue 'SUB_ENERGYSAVER' 'ESBATTTHRESHOLD' $s.EnergySaver.ac $s.EnergySaver.dc; Say "Energiesparmodus ab Akkustand zurueckgesetzt ($($s.EnergySaver.dc) %)." }
             }
         }
     }

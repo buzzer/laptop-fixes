@@ -139,6 +139,9 @@ $global:App.Catalog = @(
     New-Def 'Energie' 'HibernateIdle' 'Ruhezustand nach' "$pw\apply.ps1" '-Measures HibernateIdle' "$pw\uninstall.ps1" '-Measures HibernateIdle' $false $false `
         'Zeit bis zum Ruhezustand bei Leerlauf in Minuten (0 = nie).' `
         @((New-Param 'HibernateAcMinutes' 'Netz min' 'min' '0'), (New-Param 'HibernateDcMinutes' 'Akku min' 'min' '30'))
+    New-Def 'Energie' 'EnergySaver' 'Energiesparmodus ab Akkustand' "$pw\apply.ps1" '-Measures EnergySaver' "$pw\uninstall.ps1" '-Measures EnergySaver' $false $false `
+        'Akkustand, ab dem Windows den Energiesparmodus einschaltet (dunkleres Display, gedrosselt). Unter der unteren Ladegrenze halten, sonst greift er in jeder Ladepause (0 = nie, 100 = immer auf Akku).' `
+        @((New-Param 'EnergySaverDcPercent' 'Akku %' 'pct' '73'))
     New-StabilityDef 'Stabilität' 'CrashDump' 'Kernel-Speicherabbild' $true $false 'Kernel-Abbild statt Minidump, lesbar mit WinDbg.'
     New-StabilityDef 'Stabilität' 'AmdUpdateTasks' 'AMD-Update-Aufgaben aus' $false $false 'Verhindert, dass AMD-Update-Aufgaben neuere Chipsatz- oder GPU-Treiber nachinstallieren.'
     New-StabilityDef 'Stabilität' 'GpioDriver' 'AMD-GPIO-Treiber 2.2.0.136 behalten' $true $false `
@@ -366,6 +369,7 @@ function global:Test-ParamValue([string]$kind, [string]$v) {
         'min'  { return $v -match '^\d+$' }
         'achz' { return $v -eq 'max' -or $v -match '^\d+$' }
         'hz'   { return $v -match '^\d+$' -and [int]$v -gt 0 }
+        'pct'    { return $v -match '^\d+$' -and [int]$v -le 100 }
         'pctmax' { return $v -match '^\d+$' -and [int]$v -ge 50 -and [int]$v -le 100 }
         'pctmin' { return $v -match '^\d+$' -and [int]$v -ge 20 -and [int]$v -le 99 }
     }

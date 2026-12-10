@@ -41,8 +41,10 @@ if ($st -and $st.Time) { $age = [int]((Get-Date) - [datetime]$st.Time).TotalSeco
 $agentText = if ($null -eq $age) { 'keine Daten' } else { "letzte Runde vor $age s" }
 Row 'Agent' $agentText 'unter 2 min' 'ChargeLimit' ($null -ne $age -and $age -lt 120)
 
-$nrText = if (-not $st) { 'unbekannt' } elseif ($st.LastSendOk -eq $true) { 'erreichbar' } elseif ($st.LastSendOk -eq $false) { "Fehler: $($st.LastError)" } else { 'noch nicht gesendet' }
-Row 'Node-RED' $nrText 'erreichbar' 'ChargeLimit' ($st -and $st.LastSendOk -eq $true)
+$away = $st -and $st.Away -eq $true
+$nrText = if (-not $st) { 'unbekannt' } elseif ($away) { 'unterwegs (nicht im Heimnetz), sendet nicht' }
+          elseif ($st.LastSendOk -eq $true) { 'erreichbar' } elseif ($st.LastSendOk -eq $false) { "Fehler: $($st.LastError)" } else { 'noch nicht gesendet' }
+Row 'Node-RED' $nrText 'erreichbar' 'ChargeLimit' ($st -and ($away -or $st.LastSendOk -eq $true))
 Row 'Grenzen' "aus bei $max %, an bei $min %" "aus bei $max %, an bei $min %" 'ChargeLimit'
 
 Add-Type -AssemblyName System.Windows.Forms
@@ -58,7 +60,7 @@ if ($st) {
     Row 'Steckdose (Soll des Agenten)' $plug $plug
 }
 
-Emit "Konfiguration: $(if ($cfg) { "Node-RED $($cfg.NodeRedUrl), Token $(if ($cfg.Token) { 'gesetzt' } else { 'keiner' }), Abfrage alle $($cfg.PollSeconds) s, Heartbeat alle $($cfg.HeartbeatSeconds) s" } else { 'nicht lesbar (nicht installiert oder ohne Administratorrechte)' })"
+Emit "Konfiguration: $(if ($cfg) { "Node-RED $($cfg.NodeRedUrl), Token $(if ($cfg.Token) { 'gesetzt' } else { 'keiner' }), Abfrage alle $($cfg.PollSeconds) s, Heartbeat alle $($cfg.HeartbeatSeconds) s, Heimnetz $(if ($cfg.HomeNetwork) { $cfg.HomeNetwork } else { 'keine Pruefung' })" } else { 'nicht lesbar (nicht installiert oder ohne Administratorrechte)' })"
 if ($st) { Emit "Agent: Version $($st.Agent), PID $($st.Pid), letzte Meldung an Node-RED $($st.LastSend)" }
 if ($task) {
     $ti = Get-ScheduledTaskInfo -InputObject $task
@@ -72,7 +74,8 @@ if (-not $AsJson) { return }
 # --- JSON ---
 $r = @($rows | Where-Object { $_.Measure -eq 'ChargeLimit' })
 $principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
-$note = if (-not $task) { 'nicht installiert' } elseif ($st -and $st.LastSendOk -eq $false) { 'Node-RED nicht erreichbar, Steckdose wird nicht geschaltet' } else { '' }
+$note = if (-not $task) { 'nicht installiert' } elseif ($away) { 'unterwegs: lädt normal, keine Steckdose zu schalten' }
+        elseif ($st -and $st.LastSendOk -eq $false) { 'Node-RED nicht erreichbar, Steckdose wird nicht geschaltet' } else { '' }
 [pscustomobject]@{
     Fix = 'charge'; Admin = $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator); StateFile = [bool]$st
     Measures = @([pscustomobject]@{

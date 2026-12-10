@@ -32,12 +32,16 @@ function Get-Target([string]$key, [long]$ac, [long]$dc) {
 }
 $videoTarget = Get-Target 'VideoIdle' 180 180
 $hibTarget = Get-Target 'HibernateIdle' 0 1800
+$esTarget = Get-Target 'EnergySaver' 0 73
 
 $p = Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Power'
 Head '== Energieeinstellungen (Werte in Sekunden, 0 = nie) =='
 Row 'PlatformAoAcOverride' ("$($p.PlatformAoAcOverride)") '0' 'NoModernStandby'
 Row 'Bildschirm ausschalten nach' (Get-PowerValue 'SUB_VIDEO' 'VIDEOIDLE') "Netz=$($videoTarget.ac) Akku=$($videoTarget.dc)" 'DisplayTimeout'
 Row 'Ruhezustand nach' (Get-PowerValue 'SUB_SLEEP' 'HIBERNATEIDLE') "Netz=$($hibTarget.ac) Akku=$($hibTarget.dc)" 'HibernateIdle'
+$es = Get-PowerValue 'SUB_ENERGYSAVER' 'ESBATTTHRESHOLD'
+$esCur = if ($es -match 'Akku=(\d+)') { "Akku=$($Matches[1]) %" } else { $es }
+Row 'Energiesparmodus ab Akkustand' $esCur "Akku=$($esTarget.dc) %" 'EnergySaver'
 Row 'Ruhezustand verfuegbar' ("HibernateEnabled=$($p.HibernateEnabled)") 'HibernateEnabled=1'
 Row 'Energie sparen nach (Stabilitaet)' (Get-PowerValue 'SUB_SLEEP' 'STANDBYIDLE') 'Netz=0 Akku=0'
 # Action index: 0 = nothing, 1 = sleep, 2 = hibernate, 3 = shut down
@@ -82,6 +86,8 @@ Add-Measure 'DisplayTimeout' $true (Get-Revert 'VideoIdle' { param($v) Test-Time
     DisplayAcMinutes = [int][math]::Round($videoTarget.ac / 60); DisplayDcMinutes = [int][math]::Round($videoTarget.dc / 60) }
 Add-Measure 'HibernateIdle' $true (Get-Revert 'HibernateIdle' { param($v) Test-TimeoutDiffers $v $hibTarget }) @{
     HibernateAcMinutes = [int][math]::Round($hibTarget.ac / 60); HibernateDcMinutes = [int][math]::Round($hibTarget.dc / 60) }
+Add-Measure 'EnergySaver' $true (Get-Revert 'EnergySaver' { param($v) $null -ne $v -and $v.dc -ne $esTarget.dc }) @{
+    EnergySaverDcPercent = [int]$esTarget.dc }
 
 $principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
 [pscustomobject]@{

@@ -32,7 +32,14 @@ charge-limit.ps1 (SYSTEM)  --HTTPS POST /nbook-hx/charge {percent, ac, want, ...
 - Schreibt `state.json` (für Statusanzeige und Bildwiederholrate) und `charge-limit.log` in `C:\ProgramData\NbookHxChargeLimit`.
 - Konfiguration `config.json` (Node-RED-URL, Token, Grenzen) liest er in jeder Runde neu. Die Datei ist nur für
   SYSTEM und Administratoren lesbar, weil sie den Token enthält.
-- Ist Node-RED nicht erreichbar (unterwegs), steht das einmal im Log und der Laptop lädt normal.
+- **Unterwegs:** Gesendet wird nur, wenn der Node-RED-Host auf eine Adresse im Heimnetz auflöst (`HomeNetwork`, Standard
+  `192.168.66.0/24`; nur DNS, keine Verbindung). Sonst schickt der Agent nichts, prüft nur noch jede Minute und meldet
+  „unterwegs“; der Laptop lädt normal. Zurück im Heimnetz sendet er in der nächsten Runde.
+- **Fehler im Heimnetz** (Node-RED neu gestartet o. ä.): einmal im Log, neue Versuche nach 1, 2, dann alle 5 min. Ein neues
+  Soll wird sofort gesendet.
+- **Grenze während einer Pause angehoben** (z. B. vor einer Reise auf 100 %): Die Pause endet sofort, der Laptop lädt.
+- **Ende einer Pause:** Die Pause gilt weiter, bis der Netzstrom wirklich zurück ist (höchstens 2 min). Sonst zeigte die
+  Bildwiederholrate für die paar Sekunden, die die Eve braucht, kurz 60 Hz.
 
 ### Node-RED ([`node-red-flow.json`](node-red-flow.json))
 Node-RED schaltet die Steckdose (Eve Energy) nicht selbst, sondern über einen virtuellen HomeKit-Schalter:
@@ -93,6 +100,7 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1                          
 powershell -ExecutionPolicy Bypass -File .\install.ps1 -MaxPercent 85 -MinPercent 80     # andere Grenzen, Token bleibt
 powershell -ExecutionPolicy Bypass -File .\install.ps1 -NodeRedUrl https://nr.home.rockel.cc/nbook-hx/charge   # Adresse ändern
 powershell -ExecutionPolicy Bypass -File .\install.ps1 -Token none                       # ohne Token
+powershell -ExecutionPolicy Bypass -File .\install.ps1 -HomeNetwork 10.0.0.0/24          # anderes Heimnetz ('none' = immer senden)
 ```
 Erneutes Ausführen (in der App: „Übernehmen“) ändert die Grenzen, URL und Token bleiben erhalten.
 
@@ -112,11 +120,38 @@ Den Tab in Node-RED danach von Hand löschen.
   Bildwiederholrate in Nbook HX Control einmal mit „Übernehmen“ neu installieren.
 - **Energieeinstellungen:** In einer Ladepause gelten die Akku-Werte des Energieplans, also auch „Ruhezustand nach 30 min“
   bei Leerlauf. Das ist unkritisch: Im Ruhezustand verbraucht der Laptop praktisch nichts, nach dem Aufwachen übernimmt der Agent wieder.
+- **Energiesparmodus:** Stand er auf „immer auf Akku“ (Akkuwert 100 %), dimmte Windows das Display in jeder Ladepause von
+  100 auf 70 % und drosselte. Die Maßnahme `EnergySaver` in [../nbook-hx-power-settings](../nbook-hx-power-settings/) setzt
+  die Schwelle auf 73 %, knapp unter die untere Ladegrenze. Wer die Grenzen ändert, zieht die Schwelle mit.
+
+## Test (10.12.2026)
+Gerät am Schreibtisch, Eve Energy über Homebridge/mqttthing und Apple TV, Grenzen 80/75 %.
+
+| Test | Ergebnis |
+|---|---|
+| 1 Verbindung | `Node-RED erreichbar (https://nr.home.rockel.cc/…), Steckdose laut Node-RED: off`; Port 443 erreichbar, Host löst im LAN auf 192.168.66.93 auf |
+| 2 Pause beginnt | 09:25:19 bei 80 % `on -> off`, 09:25:23 Akkubetrieb (Kernel-Power 105): Eve nach **4 s** aus |
+| 3 Display in der Pause | `Netz (Ladepause) … Ist 165 Hz, Soll 165 Hz -> ok`, kein Wechsel auf 60 Hz |
+| 4 Pause endet | 09:33:05 bei 75 % `off -> on`, 09:33:09 Netz; Bildwiederholrate dreimal `ok`, keine Umschaltung (Agent 1.1) |
+| 5 Handbedienung, falscher Token | serverseitig geprüft (Plan 1): Rückstellung nach 3 s, falscher Token → 403 |
+| 6 Watchdog | Laptop 10:08 aus, Eve ca. 10:16–10:17 aus (10 min nach dem letzten Heartbeat), Start 10:17:14 auf Akku |
+| 7 Neustart | Agent 10:18:02 aktiv (48 s nach dem Start, vor der Anmeldung), `? -> on`, 10:18:07 Netz |
+| Unterwegs, Backoff, Grenze anheben | Simulation mit vorgespieltem Akku und lokalem Endpunkt: keine Anfragen außerhalb des Heimnetzes, Wiederholung nach Backoff, angehobene Grenze beendet die Pause sofort |
+
+Gefunden und behoben:
+- **Doppelte Umschaltung beim Ladestart** (Agent 1.0): Das Ende der Pause wurde gemeldet, bevor der Strom zurück war;
+  das Display ging kurz auf 60 Hz. Ab 1.1 gilt die Pause bis zum Netzstrom.
+- **Helligkeit in der Pause** 100 → 70 %: Energiesparmodus „immer“, siehe oben.
+- **Ruhezustand als Test 6 ungeeignet:** Der Laptop wachte nach etwa 70 s wieder auf (Quelle „USB Root Hub“, auch schon am
+  09.12. vor der Ladegrenze). Weckquellen sind u. a. der USB-LAN-Adapter und die Maus; das ist unabhängig von diesem Fix.
+
+Beobachtet: Unter Last dauerte Laden 75 → 80 % etwa 5 min, die Pause 80 → 75 % etwa 8 min, also ein Schaltvorgang alle
+6–7 min. Mit 80/70 halbiert sich das ungefähr.
 
 ## Risiken und Grenzen
 - Steckt man den Laptop während einer Ladepause von Hand ab, hält er das bis zur unteren Grenze für eine Pause
   (Display bleibt bei 165 Hz). Danach fordert er „an“ und behandelt es als normalen Akkubetrieb.
-- Ohne Node-RED oder Steckdose (Ausfall, unterwegs) lädt der Laptop wie bisher bis 100 %. Es geht nie Strom verloren,
+- Ohne Node-RED oder Steckdose (Ausfall, unterwegs, Heimnetz anders adressiert) lädt der Laptop wie bisher bis 100 %. Es geht nie Strom verloren,
   außer der Watchdog hat die Steckdose bei ausgeschaltetem Laptop abgeschaltet und der Agent startet nicht. Dann lädt
   der Laptop nicht, bis man die Steckdose von Hand einschaltet.
 - Der Endpunkt in Node-RED ist nur durch den Token geschützt und für das LAN gedacht, nicht für das Internet.

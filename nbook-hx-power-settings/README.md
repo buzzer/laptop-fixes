@@ -27,8 +27,15 @@ war unterbrochen, LM Studio wurde von Hand neu gestartet. Es gab keinen Crash-Du
 | `NoModernStandby` | `HKLM\SYSTEM\CurrentControlSet\Control\Power\PlatformAoAcOverride = 0` (DWORD) | nicht gesetzt | `0`, nach Neustart ist Modern Standby aus |
 | `DisplayTimeout` | Bildschirm ausschalten nach (`SUB_VIDEO/VIDEOIDLE`) | Netz 3 min, Akku 3 min | Netz 3 min, Akku 3 min (`-DisplayAcMinutes`/`-DisplayDcMinutes`) |
 | `HibernateIdle` | Ruhezustand nach (`SUB_SLEEP/HIBERNATEIDLE`) | Netz 180 min, Akku `0x7fffffff`* | **Netz nie**, **Akku 30 min** (`-HibernateAcMinutes`/`-HibernateDcMinutes`) |
+| `EnergySaver` | Energiesparmodus ab Akkustand (`SUB_ENERGYSAVER/ESBATTTHRESHOLD`, nur Akku-Wert) | Akku 100 % (= immer)** | **Akku 73 %** (`-EnergySaverDcPercent`, 0 = nie, 100 = immer) |
 
 \* Gelesen nach dem Neustart mit `PlatformAoAcOverride = 0`. Der Wert vor dem Abschalten von Modern Standby wurde nicht erfasst.
+
+\*\* Gelesen am 10.12.2026. Mit „immer“ schaltet Windows den Energiesparmodus bei jedem Akkubetrieb ein: Display von 100 auf
+70 % gedimmt (Gewichtung `ESBRIGHTNESS` = 70 %), Hintergrundaktivität gedrosselt. Mit der Ladegrenze
+([../nbook-hx-charge-limit](../nbook-hx-charge-limit/)) läuft der Laptop in jeder Ladepause zwischen 75 und 80 % auf Akku;
+das Display wurde dabei 2 s nach dem Abschalten der Steckdose dunkler und beim Laden wieder heller. Die Schwelle 73 % liegt
+knapp unter der unteren Ladegrenze, Ladepausen bleiben damit unberührt. Bei anderen Ladegrenzen die Schwelle mitziehen.
 
 Zwischenschritt am 29.11.: Das Bildschirm-Zeitlimit am Netz stand kurz auf 30 min, damit das System seltener in den Standby
 geht. Mit `NoModernStandby` ist das unnötig und wurde wieder auf 3 min gesetzt.

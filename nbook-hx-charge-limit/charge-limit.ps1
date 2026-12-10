@@ -6,7 +6,11 @@
 #   on mains and level >= MaxPercent  -> plug off (laptop runs on battery, "pause")
 #   on battery and level <= MinPercent -> plug on  (charges up to MaxPercent again)
 #   in between                          -> keep the current state (hysteresis, derived from the power source)
-# MaxPercent >= 100 means: no limit, the plug always stays on.
+# MaxPercent >= 100 means: no limit, the plug always stays on. Raising MaxPercent during a pause ends the pause.
+#
+# Away from home: the agent only sends when the Node-RED host resolves to an address in HomeNetwork (default
+# 192.168.66.0/24). Elsewhere it sends nothing and checks only once a minute. Failed sends at home are retried after
+# 1, 2 and then every 5 minutes; a change of the wanted plug state is sent at once.
 #
 # The agent also sends a heartbeat every HeartbeatSeconds; Node-RED uses it as a watchdog (no heartbeat for some
 # minutes = laptop off, asleep or away -> plug off by default, configurable in the flow).
@@ -21,7 +25,7 @@ param(
     [switch]$DryRun     # decide and log, but send nothing
 )
 $ErrorActionPreference = 'Stop'
-$AgentVersion = '1.1'
+$AgentVersion = '1.2'
 $dir = Split-Path -Parent $ConfigPath
 $logFile = Join-Path $dir 'charge-limit.log'
 $stateFile = Join-Path $dir 'state.json'
@@ -43,7 +47,31 @@ function Read-Config {
         NodeRedUrl = [string]$c.NodeRedUrl; Token = [string]$c.Token; MaxPercent = $max; MinPercent = $min
         PollSeconds = $(if ($c.PollSeconds) { [int]$c.PollSeconds } else { 20 })
         HeartbeatSeconds = $(if ($c.HeartbeatSeconds) { [int]$c.HeartbeatSeconds } else { 60 })
+        # '' = no check, always send
+        HomeNetwork = $(if ($null -ne $c.PSObject.Properties['HomeNetwork']) { [string]$c.HomeNetwork } else { '192.168.66.0/24' })
     }
+}
+
+# True if the IPv4 address $ip lies in $cidr (a.b.c.d/n).
+function Test-InNetwork([System.Net.IPAddress]$ip, [string]$cidr) {
+    if ($ip.AddressFamily -ne 'InterNetwork' -or $cidr -notmatch '^(\d+\.\d+\.\d+\.\d+)/(\d+)$') { return $false }
+    $net = [System.Net.IPAddress]::Parse($Matches[1]).GetAddressBytes(); $bits = [int]$Matches[2]
+    $a = $ip.GetAddressBytes()
+    for ($i = 0; $i -lt 4; $i++) {
+        $m = if ($bits -ge 8) { 255 } elseif ($bits -le 0) { 0 } else { (0xFF -shl (8 - $bits)) -band 0xFF }
+        if (($a[$i] -band $m) -ne ($net[$i] -band $m)) { return $false }
+        $bits -= 8
+    }
+    $true
+}
+# Home = the Node-RED host resolves to an address in the home network. Uses the DNS cache, no connection.
+function Test-Home([string]$url, [string]$cidr) {
+    if (-not $cidr) { return [pscustomobject]@{ Home = $true; Addr = '' } }
+    try {
+        $addrs = [System.Net.Dns]::GetHostAddresses(([uri]$url).Host)
+        $hit = $addrs | Where-Object { Test-InNetwork $_ $cidr } | Select-Object -First 1
+        [pscustomobject]@{ Home = [bool]$hit; Addr = (($addrs | ForEach-Object { $_.IPAddressToString }) -join ', ') }
+    } catch { [pscustomobject]@{ Home = $false; Addr = 'nicht aufloesbar' } }
 }
 
 Add-Type -AssemblyName System.Windows.Forms
@@ -107,6 +135,10 @@ try {
     $plugReported = ''
     $lastCfgError = ''
     $resumeSince = $null     # end of a pause requested, mains not back yet
+    $away = $null            # $true = Node-RED host not in the home network (logged on change)
+    $fails = 0               # failed sends in a row (backoff)
+    $nextTry = [datetime]::MinValue
+    $lastTriedWant = ''
     Write-Log "Agent $AgentVersion gestartet (PID $PID$(if ($DryRun) { ', DryRun' }))"
 
     while ($true) {
@@ -127,6 +159,12 @@ try {
             Start-Sleep -Seconds 300; continue
         }
 
+        # Upper limit raised during a pause (e.g. before a trip): end the pause and charge up to the new limit.
+        if ($prevWant -eq 'off' -and $old -and $old.MaxPercent -and $cfg.MaxPercent -gt [int]$old.MaxPercent -and $b.Percent -lt $cfg.MaxPercent) {
+            Write-Log "Obere Grenze von $($old.MaxPercent) auf $($cfg.MaxPercent) % angehoben, Ladepause endet"
+            $prevWant = ''
+        }
+
         $want = Get-Want $b.Percent $b.Ac $cfg.MaxPercent $cfg.MinPercent $prevWant
         $src = if ($b.Ac) { 'Netz' } else { 'Akku' }
         if ($want -ne $prevWant) {
@@ -145,17 +183,33 @@ try {
         if ($b.Ac -or $want -eq 'off') { $resumeSince = $null }
         $pauseChanged = $old -and ([bool]$old.Pause -ne $pause)
 
+        # Home network? Away: send nothing (no connection attempts to a public address), check once a minute.
+        $h = Test-Home $cfg.NodeRedUrl $cfg.HomeNetwork
+        if ($away -ne (-not $h.Home)) {
+            if (-not $h.Home) { Write-Log "Unterwegs: $(([uri]$cfg.NodeRedUrl).Host) -> $($h.Addr), nicht in $($cfg.HomeNetwork); sende nichts" }
+            elseif ($null -ne $away) { Write-Log "Wieder im Heimnetz ($($h.Addr))" }
+            $away = -not $h.Home
+            $fails = 0; $nextTry = [datetime]::MinValue; $lastTriedWant = ''
+        }
+
         # Write the pause flag before the plug switches: the refresh rate fix reads it on the power source event.
         $state = [ordered]@{
             Time = (Get-Date).ToString('o'); Percent = $b.Percent; Ac = $b.Ac; Charging = $b.Charging
             Want = $want; Pause = $pause; MaxPercent = $cfg.MaxPercent; MinPercent = $cfg.MinPercent
             NodeRedUrl = $cfg.NodeRedUrl; LastSend = $(if ($lastSend -gt [datetime]::MinValue) { $lastSend.ToString('o') } else { '' })
             LastSendOk = $sendOk; LastError = $lastError; PlugReported = $plugReported; Agent = $AgentVersion; Pid = $PID
+            Away = $away; HomeNetwork = $cfg.HomeNetwork; NextTry = $(if ($nextTry -gt (Get-Date)) { $nextTry.ToString('o') } else { '' })
         }
         Write-State $state
 
-        $due = ($want -ne $sentWant) -or (((Get-Date) - $lastSend).TotalSeconds -ge $cfg.HeartbeatSeconds)
+        # Send: a new wanted state at once; a retry or the heartbeat only after the backoff time.
+        $now = Get-Date
+        $changed = $want -ne $sentWant -and $want -ne $lastTriedWant
+        $retry = $want -ne $sentWant -and $now -ge $nextTry
+        $heartbeat = ($now - $lastSend).TotalSeconds -ge $cfg.HeartbeatSeconds -and $now -ge $nextTry
+        $due = -not $away -and ($changed -or $retry -or $heartbeat)
         if ($due -and -not $DryRun) {
+            $lastTriedWant = $want
             $body = [ordered]@{
                 host = $env:COMPUTERNAME; percent = $b.Percent; ac = $b.Ac; charging = $b.Charging
                 want = $want; max = $cfg.MaxPercent; min = $cfg.MinPercent; agent = $AgentVersion
@@ -169,13 +223,17 @@ try {
                 $plugReported = if ($r -and $r.plug) { [string]$r.plug } else { '' }
                 $sentWant = $want
                 if ($sendOk -ne $true) { Write-Log "Node-RED erreichbar ($($cfg.NodeRedUrl)), Steckdose laut Node-RED: $(if ($plugReported) { $plugReported } else { 'unbekannt' })" }
-                $sendOk = $true; $lastError = ''
+                $sendOk = $true; $lastError = ''; $fails = 0; $nextTry = [datetime]::MinValue
             } catch {
                 $msg = $_.Exception.Message
-                if ($sendOk -ne $false -or $lastError -ne $msg) { Write-Log "Node-RED nicht erreichbar: $msg" }
-                $sendOk = $false; $lastError = $msg; $sentWant = ''    # retry at the next round
+                $fails++
+                $delay = @(60, 120, 300)[[math]::Min($fails, 3) - 1]
+                $nextTry = (Get-Date).AddSeconds($delay)
+                if ($sendOk -ne $false -or $lastError -ne $msg) { Write-Log "Node-RED nicht erreichbar: $msg (naechster Versuch in $delay s)" }
+                $sendOk = $false; $lastError = $msg; $sentWant = ''
             }
             $state.LastSend = $lastSend.ToString('o'); $state.LastSendOk = $sendOk; $state.LastError = $lastError; $state.PlugReported = $plugReported
+            $state.NextTry = $(if ($nextTry -gt (Get-Date)) { $nextTry.ToString('o') } else { '' })
             Write-State $state
         } elseif ($DryRun -and $want -ne $sentWant) {
             Write-Log "DryRun: wuerde '$want' an $($cfg.NodeRedUrl) senden"; $sentWant = $want
@@ -186,7 +244,8 @@ try {
         $prevWant = $want
         $old = [pscustomobject]$state
         if ($Once) { break }
-        $sleep = $cfg.PollSeconds - ((Get-Date) - $roundStart).TotalSeconds
+        $poll = if ($away) { [math]::Max(60, $cfg.PollSeconds) } else { $cfg.PollSeconds }
+        $sleep = $poll - ((Get-Date) - $roundStart).TotalSeconds
         if ($sleep -gt 0) { Start-Sleep -Milliseconds ([int]($sleep * 1000)) }
     }
 }

@@ -5,7 +5,9 @@ param(
     [int]$MaxPercent = 80,       # plug off at this level (100 = no limit)
     [int]$MinPercent = 75,       # plug on again at this level
     [string]$NodeRedUrl,         # default: value of the existing config, else https://nr.home.rockel.cc/nbook-hx/charge
-    [string]$Token               # shared secret for Node-RED (header X-Nbook-Token); default: keep or generate; 'none' = without
+    [string]$Token,              # shared secret for Node-RED (header X-Nbook-Token); default: keep or generate; 'none' = without
+    [string]$HomeNetwork         # send only if the Node-RED host resolves into this network; default: keep, else
+                                 # 192.168.66.0/24; 'none' = always send
 )
 $ErrorActionPreference = 'Stop'
 $src = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -21,6 +23,11 @@ $old = $null
 if (Test-Path $cfgFile) { try { $old = Get-Content $cfgFile -Raw -Encoding UTF8 | ConvertFrom-Json } catch { } }
 if (-not $NodeRedUrl) { $NodeRedUrl = if ($old -and $old.NodeRedUrl) { [string]$old.NodeRedUrl } else { 'https://nr.home.rockel.cc/nbook-hx/charge' } }
 if ($NodeRedUrl -notmatch '^https?://') { throw "NodeRedUrl muss mit http:// oder https:// beginnen: $NodeRedUrl" }
+if ($HomeNetwork -eq 'none') { $HomeNetwork = '' }
+elseif (-not $HomeNetwork) {
+    $HomeNetwork = if ($old -and $null -ne $old.PSObject.Properties['HomeNetwork']) { [string]$old.HomeNetwork } else { '192.168.66.0/24' }
+}
+if ($HomeNetwork -and $HomeNetwork -notmatch '^\d+\.\d+\.\d+\.\d+/\d+$') { throw "HomeNetwork muss die Form a.b.c.d/n haben: $HomeNetwork" }
 $newToken = $false
 if ($Token -eq 'none') { $Token = '' }
 elseif (-not $Token) {
@@ -57,7 +64,7 @@ Get-ChildItem $dst | ForEach-Object { $a = Get-Acl $_.FullName; $a.SetAccessRule
 # Config holds the token: only SYSTEM and Administrators may read it.
 [ordered]@{
     NodeRedUrl = $NodeRedUrl; Token = $Token; MaxPercent = $MaxPercent; MinPercent = $MinPercent
-    PollSeconds = 20; HeartbeatSeconds = 60
+    PollSeconds = 20; HeartbeatSeconds = 60; HomeNetwork = $HomeNetwork
 } | ConvertTo-Json | Set-Content -Path $cfgFile -Encoding UTF8
 $facl = New-Object System.Security.AccessControl.FileSecurity
 $facl.SetAccessRuleProtection($true, $false)
@@ -106,7 +113,7 @@ Start-Sleep -Seconds 3
 $t = Get-ScheduledTask -TaskPath $taskPath -TaskName $taskName
 "Aufgabe ${taskPath}${taskName}: $($t.State), Ausfuehrung als $($t.Principal.UserId)"
 "Grenzen: Steckdose aus bei $MaxPercent %, an bei $MinPercent %$(if ($MaxPercent -ge 100) { ' (keine Grenze, Steckdose bleibt an)' })"
-"Node-RED: $NodeRedUrl"
+"Node-RED: $NodeRedUrl$(if ($HomeNetwork) { " (nur im Heimnetz $HomeNetwork)" } else { ' (immer)' })"
 if ($newToken) { "Neuer Token fuer Node-RED (Umgebungsvariable TOKEN im Flow): $Token" }
 elseif ($Token) { "Token: unveraendert (steht in $cfgFile, nur fuer Administratoren lesbar)" }
 else { 'Token: keiner (Node-RED prueft nichts)' }
