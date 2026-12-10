@@ -4,13 +4,28 @@
         "type": "tab",
         "label": "Nbook HX Ladegrenze",
         "disabled": false,
-        "info": "Schaltet die Steckdose des Nbook-HX-Netzteils nach den Meldungen des Agenten (nbook-hx-charge-limit/charge-limit.ps1).\nDas Soll geht per MQTT an den mqttthing-Schalter \"Nbook laden\" in Homebridge, Automationen in Apple Home schalten damit die Steckdose.\n\nUmgebungsvariablen dieses Tabs (Doppelklick auf den Tab -> Environment Variables):\n- PLUG_TOPIC: Soll (on/off, retained, QoS 1), getOn des Schalters.\n- PLUG_SET_TOPIC: Handbedienung aus HomeKit, setOn des Schalters. Weicht sie vom Soll ab, wird das Soll nach 3 s erneut gesendet.\n- TOKEN: muss zum Token in C:\\ProgramData\\NbookHxChargeLimit\\config.json passen (leer = keine Pruefung).\n- WATCHDOG_MIN: Minuten ohne Meldung, nach denen WATCHDOG_ACTION greift (Laptop aus, im Ruhezustand oder weg).\n- WATCHDOG_ACTION: off (Standard, kein Dauerladen auf 100 % im ausgeschalteten Zustand), on (nie ohne Strom) oder keep.\n\nRueckkontrolle: Passt ac laut Agent 45 s lang nicht zum Soll, sendet \"Nachschalten\" kurz das Gegenteil und nach 5 s wieder das Soll, damit die Automation erneut laeuft. Hoechstens alle 50 s, nach 5 Versuchen alle 5 min. Jeder Versuch steht im Debug-Fenster.\n\nEndpunkt: POST /nbook-hx/charge mit JSON {percent, ac, charging, want, max, min, host, agent}. Antwort: {ok, plug}.",
+        "info": "Schaltet die Steckdose des Nbook-HX-Netzteils nach den Meldungen des Agenten (nbook-hx-charge-limit/charge-limit.ps1).\nDas Soll geht per MQTT an eine Zigbee-Steckdose (Zigbee2MQTT), bei einer Aenderung und zusaetzlich alle 5 min.\n\nUmgebungsvariablen dieses Tabs (Doppelklick auf den Tab -> Environment Variables):\n- PLUG_TOPIC: Befehls-Topic der Steckdose.\n- TOKEN: muss zum Token in C:\\ProgramData\\NbookHxChargeLimit\\config.json passen (leer = keine Pruefung).\n- WATCHDOG_MIN: Minuten ohne Meldung, nach denen WATCHDOG_ACTION greift (Laptop aus, im Ruhezustand oder weg).\n- WATCHDOG_ACTION: off (Standard, kein Dauerladen auf 100 % im ausgeschalteten Zustand), on (nie ohne Strom) oder keep.\n\nEndpunkt: POST /nbook-hx/charge mit JSON {percent, ac, charging, want, max, min, host, agent}. Antwort: {ok, plug}.\n\nDer Laptop erreicht den Endpunkt ueber Caddy: https://nr.home.rockel.cc/nbook-hx/charge",
         "env": [
-            { "name": "PLUG_TOPIC", "value": "nbook-hx/charge/plug", "type": "str" },
-            { "name": "PLUG_SET_TOPIC", "value": "nbook-hx/charge/plug/set", "type": "str" },
-            { "name": "TOKEN", "value": "", "type": "str" },
-            { "name": "WATCHDOG_MIN", "value": "10", "type": "num" },
-            { "name": "WATCHDOG_ACTION", "value": "off", "type": "str" }
+            {
+                "name": "PLUG_TOPIC",
+                "value": "z2m/0/Werkstatt/Nbook/set",
+                "type": "str"
+            },
+            {
+                "name": "TOKEN",
+                "value": "",
+                "type": "str"
+            },
+            {
+                "name": "WATCHDOG_MIN",
+                "value": "10",
+                "type": "num"
+            },
+            {
+                "name": "WATCHDOG_ACTION",
+                "value": "off",
+                "type": "str"
+            }
         ]
     },
     {
@@ -34,14 +49,18 @@
         "swaggerDoc": "",
         "x": 150,
         "y": 120,
-        "wires": [["4e62b0c1d7a90a03"]]
+        "wires": [
+            [
+                "4e62b0c1d7a90a03"
+            ]
+        ]
     },
     {
         "id": "4e62b0c1d7a90a03",
         "type": "function",
         "z": "4e62b0c1d7a90a00",
         "name": "Pruefen und merken",
-        "func": "// Output 1: switch the plug, output 2: HTTP response to the agent, output 3: report for the feedback check.\nconst token = env.get('TOKEN') || '';\nconst got = (msg.req && msg.req.headers && msg.req.headers['x-nbook-token']) || '';\nif (token && got !== token) {\n    node.status({ fill: 'red', shape: 'ring', text: 'falscher Token ' + new Date().toLocaleTimeString() });\n    return [null, { req: msg.req, res: msg.res, statusCode: 403, payload: { ok: false, error: 'token' } }, null];\n}\nconst p = msg.payload || {};\nif (p.want !== 'on' && p.want !== 'off') {\n    return [null, { req: msg.req, res: msg.res, statusCode: 400, payload: { ok: false, error: 'want muss on oder off sein' } }, null];\n}\nconst now = Date.now();\nflow.set('lastSeen', now);\nflow.set('last', p);\n// target state for the manual override check\nflow.set('want', p.want);\n// final = uninstall.ps1: switch on one last time and keep the watchdog quiet afterwards\nflow.set('retired', p.final === true);\nconst plug = flow.get('plug');\nconst lastSwitch = flow.get('lastSwitch') || 0;\nlet sw = null;\n// on change, or every 5 min to correct a plug switched by hand or after a restart of Node-RED\nif (plug !== p.want || now - lastSwitch > 5 * 60 * 1000) {\n    sw = { want: p.want, reason: p.final ? 'deinstalliert' : 'Agent' };\n}\nconst txt = (p.percent !== undefined ? p.percent + ' %, ' : '') + (p.ac ? 'Netz' : 'Akku') + ' -> ' + p.want;\nnode.status({ fill: p.want === 'on' ? 'green' : 'grey', shape: 'dot', text: txt + ' ' + new Date().toLocaleTimeString() });\nreturn [sw, { req: msg.req, res: msg.res, statusCode: 200, payload: { ok: true, plug: p.want } }, { topic: 'agent', payload: p }];",
+        "func": "// Output 1: switch the plug, output 2: HTTP response to the agent, output 3: report for the dashboard.\nconst token = env.get('TOKEN') || '';\nconst got = (msg.req && msg.req.headers && msg.req.headers['x-nbook-token']) || '';\nif (token && got !== token) {\n    node.status({ fill: 'red', shape: 'ring', text: 'falscher Token ' + new Date().toLocaleTimeString() });\n    return [null, { req: msg.req, res: msg.res, statusCode: 403, payload: { ok: false, error: 'token' } }, null];\n}\nconst p = msg.payload || {};\nif (p.want !== 'on' && p.want !== 'off') {\n    return [null, { req: msg.req, res: msg.res, statusCode: 400, payload: { ok: false, error: 'want muss on oder off sein' } }, null];\n}\nconst now = Date.now();\nflow.set('lastSeen', now);\nflow.set('last', p);\n// target state for the manual override check\nflow.set('want', p.want);\n// final = uninstall.ps1: switch on one last time and keep the watchdog quiet afterwards\nflow.set('retired', p.final === true);\nconst plug = flow.get('plug');\nconst lastSwitch = flow.get('lastSwitch') || 0;\nlet sw = null;\n// on change, or every 5 min to correct a plug switched by hand or after a restart of Node-RED\nif (plug !== p.want || now - lastSwitch > 5 * 60 * 1000) {\n    sw = { want: p.want, reason: p.final ? 'deinstalliert' : 'Agent' };\n}\nconst txt = (p.percent !== undefined ? p.percent + ' %, ' : '') + (p.ac ? 'Netz' : 'Akku') + ' -> ' + p.want;\nnode.status({ fill: p.want === 'on' ? 'green' : 'grey', shape: 'dot', text: txt + ' ' + new Date().toLocaleTimeString() });\nreturn [sw, { req: msg.req, res: msg.res, statusCode: 200, payload: { ok: true, plug: p.want } }, { topic: 'agent', payload: p }];",
         "outputs": 3,
         "timeout": 0,
         "noerr": 0,
@@ -50,7 +69,15 @@
         "libs": [],
         "x": 390,
         "y": 120,
-        "wires": [["4e62b0c1d7a90a0d"], ["4e62b0c1d7a90a04"], ["4e62b0c1d7a90a1c"]]
+        "wires": [
+            [
+                "4e62b0c1d7a90a0d"
+            ],
+            [
+                "4e62b0c1d7a90a04"
+            ],
+            []
+        ]
     },
     {
         "id": "4e62b0c1d7a90a04",
@@ -76,7 +103,11 @@
         "topic": "",
         "x": 150,
         "y": 220,
-        "wires": [["4e62b0c1d7a90a07"]]
+        "wires": [
+            [
+                "4e62b0c1d7a90a07"
+            ]
+        ]
     },
     {
         "id": "4e62b0c1d7a90a07",
@@ -92,14 +123,18 @@
         "libs": [],
         "x": 380,
         "y": 220,
-        "wires": [["4e62b0c1d7a90a0d"]]
+        "wires": [
+            [
+                "4e62b0c1d7a90a0d"
+            ]
+        ]
     },
     {
         "id": "4e62b0c1d7a90a0d",
         "type": "function",
         "z": "4e62b0c1d7a90a00",
         "name": "MQTT-Nachricht",
-        "func": "// Publish the target state; retained, so Homebridge gets it again after a restart.\nmsg.topic = env.get('PLUG_TOPIC');\nmsg.payload = msg.want;\nmsg.retain = true;\nmsg.qos = 1;\nflow.set('want', msg.want);\nflow.set('plug', msg.want);\nflow.set('lastSwitch', Date.now());\nnode.status({ fill: msg.want === 'on' ? 'green' : 'grey', shape: 'dot', text: 'Steckdose ' + msg.want + ' (' + msg.reason + ') ' + new Date().toLocaleTimeString() });\nreturn msg;",
+        "func": "// Command for the Zigbee plug; sent again every 5 minutes.\nmsg.topic = env.get('PLUG_TOPIC');\nmsg.payload = { state: msg.want.toUpperCase() };\nflow.set('want', msg.want);\nflow.set('plug', msg.want);\nflow.set('lastSwitch', Date.now());\nnode.status({ fill: msg.want === 'on' ? 'green' : 'grey', shape: 'dot', text: 'Steckdose ' + msg.want + ' (' + msg.reason + ') ' + new Date().toLocaleTimeString() });\nreturn msg;",
         "outputs": 1,
         "timeout": 0,
         "noerr": 0,
@@ -108,16 +143,20 @@
         "libs": [],
         "x": 640,
         "y": 120,
-        "wires": [["4e62b0c1d7a90a0e"]]
+        "wires": [
+            [
+                "4e62b0c1d7a90a0e"
+            ]
+        ]
     },
     {
         "id": "4e62b0c1d7a90a0e",
         "type": "mqtt out",
         "z": "4e62b0c1d7a90a00",
-        "name": "Soll an HomeKit",
-        "topic": "${PLUG_TOPIC}",
-        "qos": "",
-        "retain": "",
+        "name": "Befehl an Steckdose",
+        "topic": "",
+        "qos": "1",
+        "retain": "false",
         "respTopic": "",
         "contentType": "",
         "userProps": "",
@@ -127,53 +166,5 @@
         "x": 870,
         "y": 120,
         "wires": []
-    },
-    {
-        "id": "4e62b0c1d7a90a0f",
-        "type": "mqtt in",
-        "z": "4e62b0c1d7a90a00",
-        "name": "Handbedienung aus HomeKit",
-        "topic": "${PLUG_SET_TOPIC}",
-        "qos": "1",
-        "datatype": "utf8",
-        "broker": "BROKER_ID",
-        "nl": false,
-        "rap": true,
-        "rh": 0,
-        "x": 150,
-        "y": 320,
-        "wires": [["4e62b0c1d7a90a10"]]
-    },
-    {
-        "id": "4e62b0c1d7a90a10",
-        "type": "function",
-        "z": "4e62b0c1d7a90a00",
-        "name": "Handbedienung",
-        "func": "// The HomeKit switch was operated: Node-RED alone controls it, so restore the target state.\nconst raw = String(msg.payload).trim().toLowerCase();\nconst got = ['on', 'true', '1'].includes(raw) ? 'on' : ['off', 'false', '0'].includes(raw) ? 'off' : null;\nconst want = flow.get('want');\nif (!got || !want) return null;   // unknown value, or no target yet (restart of Node-RED)\nclearTimeout(context.get('timer'));\nif (got === want) return null;    // matches the target (also stops an echo of our own message)\ncontext.set('timer', setTimeout(() => {\n    // read again: the agent may have changed the target in the meantime\n    node.status({ fill: 'yellow', shape: 'dot', text: 'Handbedienung zurueckgestellt ' + new Date().toLocaleTimeString() });\n    node.warn('Handbedienung zurueckgestellt: ' + got + ' -> ' + flow.get('want'));\n    node.send({ want: flow.get('want'), reason: 'Handbedienung' });\n}, 3000));\nreturn null;",
-        "outputs": 1,
-        "timeout": 0,
-        "noerr": 0,
-        "initialize": "",
-        "finalize": "clearTimeout(context.get('timer'));",
-        "libs": [],
-        "x": 400,
-        "y": 320,
-        "wires": [["4e62b0c1d7a90a0d"]]
-    },
-    {
-        "id": "4e62b0c1d7a90a1c",
-        "type": "function",
-        "z": "4e62b0c1d7a90a00",
-        "name": "Nachschalten",
-        "func": "// Feedback check: every report of the agent tells whether there is mains (ac). If the plug did not follow the target,\n// pulse the HomeKit switch (opposite now, target 5 s later), so that the automation in Apple Home runs again.\n// Output 1: opposite state straight to MQTT (must not be stored as target), output 2: target via \"MQTT-Nachricht\".\nconst GRACE = 45e3;          // a mismatch has to last this long\nconst GAP = 50e3;            // between the first FAST_TRIES attempts\nconst FAST_TRIES = 5;\nconst SLOW_GAP = 5 * 60e3;   // afterwards, e.g. laptop unplugged by hand\nconst PULSE = 5e3;\nconst SILENCE = 6 * 60e3;    // no report for this long (asleep, away): an old mismatch says nothing any more\nconst p = msg.payload || {};\nif (typeof p.ac !== 'boolean') return null;\nconst now = Date.now();\nconst silent = now - (context.get('lastReport') || 0) > SILENCE;\ncontext.set('lastReport', now);\nlet dev = context.get('dev');   // current mismatch: { want, since, tries, lastTry }\nif (dev && (silent || dev.want !== p.want)) dev = null;\nconst secs = () => Math.round((now - dev.since) / 1000);\n\nif (p.ac === (p.want === 'on')) {\n    if (dev && dev.tries) {\n        const txt = 'Eve folgt wieder (' + p.want + ') nach ' + secs() + ' s, Versuche: ' + dev.tries;\n        node.status({ fill: 'green', shape: 'dot', text: txt });\n        node.warn(txt);\n    }\n    context.set('dev', null);\n    return null;\n}\nif (!dev) dev = { want: p.want, since: now, tries: 0, lastTry: 0 };\ncontext.set('dev', dev);\nif (now - dev.since < GRACE || (dev.tries && now - dev.lastTry < (dev.tries < FAST_TRIES ? GAP : SLOW_GAP))) return null;\n\ndev.tries++;\ndev.lastTry = now;\nconst txt = 'Nachschalten ' + dev.tries + ': Soll ' + p.want + ' seit ' + secs() + ' s nicht erreicht';\nnode.status({ fill: 'yellow', shape: 'dot', text: txt + ' ' + new Date().toLocaleTimeString() });\nnode.warn(txt);\nclearTimeout(context.get('timer'));\ncontext.set('timer', setTimeout(() => {\n    // read again: the agent may have changed the target in the meantime\n    node.send([null, { want: flow.get('want'), reason: 'Nachschalten' }]);\n}, PULSE));\nreturn [{ topic: env.get('PLUG_TOPIC'), payload: p.want === 'on' ? 'off' : 'on', retain: true, qos: 1 }, null];",
-        "outputs": 2,
-        "timeout": 0,
-        "noerr": 0,
-        "initialize": "",
-        "finalize": "clearTimeout(context.get('timer'));",
-        "libs": [],
-        "x": 640,
-        "y": 260,
-        "wires": [["4e62b0c1d7a90a0e"], ["4e62b0c1d7a90a0d"]]
     }
 ]

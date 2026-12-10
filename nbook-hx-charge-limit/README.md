@@ -20,7 +20,7 @@ Node-RED schaltet die Steckdose:
 Der Akku pendelt so zwischen 75 und 80 %. Diese kleinen Ladezyklen schonen ihn deutlich mehr als dauerhaft 100 %.
 
 ```
-charge-limit.ps1 (SYSTEM)  --HTTPS POST /nbook-hx/charge {percent, ac, want, ...}-->  Node-RED  --MQTT/HomeKit-->  Eve Energy
+charge-limit.ps1 (SYSTEM)  --HTTPS POST /nbook-hx/charge {percent, ac, want, ...}-->  Node-RED  --MQTT/Zigbee2MQTT-->  Zigbee-Steckdose
        alle 20 s prüfen, bei Änderung sofort, sonst jede Minute als Heartbeat             Watchdog: ohne Heartbeat -> aus
 ```
 
@@ -39,39 +39,26 @@ charge-limit.ps1 (SYSTEM)  --HTTPS POST /nbook-hx/charge {percent, ac, want, ...
   Soll wird sofort gesendet.
 - **Grenze während einer Pause angehoben** (z. B. vor einer Reise auf 100 %): Die Pause endet sofort, der Laptop lädt.
 - **Ende einer Pause:** Die Pause gilt weiter, bis der Netzstrom wirklich zurück ist (höchstens 2 min). Sonst zeigte die
-  Bildwiederholrate für die paar Sekunden, die die Eve braucht, kurz 60 Hz.
+  Bildwiederholrate für die paar Sekunden, die die Steckdose braucht, kurz 60 Hz.
 
 ### Node-RED ([`node-red-flow.json`](node-red-flow.json))
-Node-RED schaltet die Steckdose (Eve Energy) nicht selbst, sondern über einen virtuellen HomeKit-Schalter:
+Node-RED schaltet eine Zigbee-Steckdose (Xiaomi ZNCZ04LM) über Zigbee2MQTT:
 
 ```
-Laptop-Agent --HTTPS POST /nbook-hx/charge--> Node-RED --MQTT (retained)--> Homebridge/mqttthing "Nbook laden"
-                                                  ^                                    |
-                                                  +----- MQTT set (Handbedienung) -----+--> Apple Home (Apple TV) --> Eve Energy
+Laptop-Agent --HTTPS POST /nbook-hx/charge--> Node-RED --MQTT--> Zigbee2MQTT --> Steckdose 0/Werkstatt/Nbook
 ```
 
 | Topic | Richtung | Inhalt |
 |---|---|---|
-| `nbook-hx/charge/plug` | Node-RED → Homebridge | Soll `on`/`off`, retained, QoS 1 (`getOn`) |
-| `nbook-hx/charge/plug/set` | Homebridge → Node-RED | Handbedienung in der Home-App (`setOn`) |
+| `z2m/0/Werkstatt/Nbook/set` | Node-RED → Steckdose | Befehl `{"state":"ON"}` bzw. `{"state":"OFF"}`, nicht retained |
+| `z2m/0/Werkstatt/Nbook` | Steckdose → Node-RED | Zustand und Energiezähler (`energy`, kWh) |
 
 Ein eigener Tab „Nbook HX Ladegrenze“:
 - `POST /nbook-hx/charge`: prüft den Token (Header `X-Nbook-Token`), sendet das Soll bei einer Änderung und zusätzlich
-  alle 5 min. Antwort `{ok, plug}`.
-- **Retained:** Der Broker merkt sich das letzte Soll. Nach einem Neustart von Homebridge steht der Schalter sofort wieder richtig.
-- **Handbedienung:** Node-RED regelt allein. Schaltet jemand „Nbook laden“ von Hand um, sendet Node-RED nach 3 s wieder das Soll.
-  Nach einem Neustart von Node-RED greift das erst, wenn der Agent oder der Watchdog ein Soll gesetzt hat.
-  Wer die Eve selbst umschaltet, ändert den Schalter nicht; das merkt Node-RED erst an `ac` (Rückkontrolle).
-- **Rückkontrolle** („Nachschalten“): Jede Meldung enthält `want` und `ac`. Passt `ac` beim selben Soll mindestens 45 s
-  nicht dazu, sendet Node-RED das Gegenteil des Solls und 5 s später das Soll (beides retained, QoS 1). Der Schalter
-  ändert sich dadurch wirklich, und die Automation läuft erneut. Höchstens ein Versuch alle 50 s, nach 5 Versuchen alle
-  5 min (z. B. von Hand abgesteckter Laptop). Das Gegenteil wird nicht als Soll gespeichert. Jeder Versuch und die
-  Rückkehr stehen als Warnung im Debug-Fenster. Der Watchdog hat keine Rückkontrolle, weil ein stummer Laptop kein
-  `ac` meldet.
-  - **Anlass (10.12.2026):** Abschalten um 11:27:50 bei 80 %, die Eve folgte erst 11:40:28 (Akku bis 88 %). Einschalten
-    um 12:50:06 bei 75 %, die Eve folgte erst 12:59:40 (Akku bis 64 %). Normal sind 3–5 s. Das erneute Senden alle
-    5 min ändert den Wert des Schalters nicht und startet die Automation daher nicht. Ursache ist vermutlich die
-    Bluetooth-Strecke zur Eve (nicht belegt).
+  alle 5 min. So wird auch Schalten an der Taste der Steckdose zurückgestellt. Antwort `{ok, plug}`.
+- Im laufenden System (Repo `SmartHome`) geht der Befehl über den Tab *Device Control*, der ihn wiederholt, bis die
+  Steckdose ihn bestätigt. Dort zeigt das Dashboard auch den Verbrauch pro Tag aus dem Energiezähler. Die Vorlage hier
+  sendet direkt per MQTT und hat beides nicht.
 - **Watchdog** (jede Minute): Kommt `WATCHDOG_MIN` Minuten (Standard 10) keine Meldung, ist der Laptop aus, im
   Ruhezustand oder unterwegs. Dann gilt `WATCHDOG_ACTION`:
   - `off` (Standard): kein Laden auf 100 % im ausgeschalteten Zustand. Beim nächsten Start schaltet der Agent die
@@ -82,25 +69,17 @@ Ein eigener Tab „Nbook HX Ladegrenze“:
 
 ## Einrichtung
 
-### 1. Node-RED, Homebridge und Apple Home
-1. **Node-RED:** Menü → Import → `node-red-flow.json`. In einem der beiden MQTT-Knoten den vorhandenen Broker wählen (in der
-   Vorlage steht der Platzhalter `BROKER_ID`), beim anderen denselben. Doppelklick auf den Tab → *Environment Variables* →
-   `TOKEN` = der Token, den `install.ps1` ausgibt (leer = keine Prüfung). Deploy.
-2. **Homebridge** (Plugin `homebridge-mqttthing`): Accessory ergänzen, Anmeldung am Broker wie bei den anderen, dann neu starten.
-   ```json
-   { "accessory": "mqttthing", "type": "switch", "name": "Nbook laden", "url": "mqtt://192.168.66.99:1883",
-     "topics": { "getOn": "nbook-hx/charge/plug", "setOn": "nbook-hx/charge/plug/set" },
-     "onValue": "on", "offValue": "off" }
-   ```
-3. **Home-App**, zwei Automationen (das Apple TV führt sie aus): Tab *Automation* → *+* → *Ein Gerät wird gesteuert* →
-   „Nbook laden“ → *Wird eingeschaltet* → Eve Energy wählen → *Einschalten*. Die zweite genauso mit *Wird ausgeschaltet* →
-   *Ausschalten*.
-4. **Adresse für den Laptop:** `https://nr.home.rockel.cc/nbook-hx/charge` (HTTPS-Proxy Caddy vor Node-RED). Node-RED spricht auf
+### 1. Node-RED und Zigbee2MQTT
+1. **Zigbee2MQTT:** Die Steckdose `0/Werkstatt/Nbook` nennen (oder `PLUG_TOPIC` im Tab anpassen).
+2. **Node-RED:** Menü → Import → `node-red-flow.json`. Im MQTT-Knoten den vorhandenen Broker wählen (in der Vorlage steht
+   der Platzhalter `BROKER_ID`). Doppelklick auf den Tab → *Environment Variables* → `TOKEN` = der Token, den
+   `install.ps1` ausgibt (leer = keine Prüfung). Deploy.
+3. **Adresse für den Laptop:** `https://nr.home.rockel.cc/nbook-hx/charge` (HTTPS-Proxy Caddy vor Node-RED). Node-RED spricht auf
    Port 1880 nur HTTPS mit selbstsigniertem Zertifikat, und die Firewall des Servers lässt den Laptop dort nicht durch.
    Eine Freigabe ist nicht nötig. `install.ps1` verwendet diese Adresse als Standard.
 
-Statt HomeKit geht auch eine Steckdose mit HTTP-API (Shelly, Tasmota): dafür die Knoten „MQTT-Nachricht“ und „Soll an HomeKit“
-durch einen HTTP-Aufruf ersetzen; die Nachricht trägt `msg.want = "on" | "off"`.
+Statt Zigbee geht auch eine Steckdose mit HTTP-API (Shelly, Tasmota): dafür die Knoten „MQTT-Nachricht“ und
+„Befehl an Steckdose“ anpassen; die Nachricht trägt `msg.want = "on" | "off"`.
 
 ### 2. Laptop (als Administrator)
 Am einfachsten in **Nbook HX Control**: Gruppe „Akku-Ladegrenze“ → Grenzen eintragen → „Einschalten“.
@@ -135,7 +114,9 @@ Den Tab in Node-RED danach von Hand löschen.
   die Schwelle auf 73 %, knapp unter die untere Ladegrenze. Wer die Grenzen ändert, zieht die Schwelle mit.
 
 ## Test (10.12.2026)
-Gerät am Schreibtisch, Eve Energy über Homebridge/mqttthing und Apple TV, Grenzen 80/75 %.
+Diese Tests liefen noch mit einer Eve Energy (Bluetooth), die Node-RED über einen HomeKit-Schalter in Homebridge und
+Automationen in Apple Home schaltete. Der Umbau auf die Zigbee-Steckdose ist hier noch nicht getestet.
+Gerät am Schreibtisch, Grenzen 80/75 %.
 
 | Test | Ergebnis |
 |---|---|
@@ -148,20 +129,11 @@ Gerät am Schreibtisch, Eve Energy über Homebridge/mqttthing und Apple TV, Gren
 | 7 Neustart | Agent 10:18:02 aktiv (48 s nach dem Start, vor der Anmeldung), `? -> on`, 10:18:07 Netz |
 | Unterwegs, Backoff, Grenze anheben | Simulation mit vorgespieltem Akku und lokalem Endpunkt: keine Anfragen außerhalb des Heimnetzes, Wiederholung nach Backoff, angehobene Grenze beendet die Pause sofort |
 
-### Rückkontrolle (10.12.2026, nachmittags)
-| Test | Ergebnis |
-|---|---|
-| Logik offline | Tests im Repo `SmartHome` (`tests/charge-limit.test.js`): unter/über 45 s, Abstand der Versuche, Wechsel auf 5 min, Sollwechsel während des Impulses |
-| Einschalten | Eve beim Laden von Hand aus (13:09:21): 1 Versuch, Netz nach 78 s zurück |
-| Abschalten | Eve in der Pause über das Apple TV ein (13:58:07, Bluetooth am iPhone aus): 1 Versuch, nach 91 s wieder aus |
-| Normalbetrieb | Einschalten bei 75 % (6 s) und Abschalten bei 80 % (3 s) ohne Impuls |
-
-**Nicht geholfen** hat die Rückkontrolle bei einem echten Ausfall: Ab 13:21:09 folgte die Eve dem Abschalten nicht,
-auch nicht nach 10 Versuchen (Akku bis 95 %). Erst das Schalten von Hand um 13:55 beendete ihn (die Eve reagierte
-sofort). Die Ursache ist offen.
-
-Das Abschalten lässt sich nur testen, solange der Akku noch bei mindestens der oberen Grenze steht: Darunter wertet der
-Agent Netzstrom als Laden und wechselt selbst auf `on`.
+### Warum keine Eve Energy mehr
+Die Eve folgte nicht zuverlässig: am 10.12.2026 erst nach 13 bzw. 10 min (normal 3–5 s), einmal 34 min lang gar nicht
+(Akku bis 95 %), bis sie von Hand geschaltet wurde. Eine Rückkontrolle in Node-RED, die den HomeKit-Schalter erneut
+umschaltete, half dagegen nicht sicher. Vermutlich lag es an der Bluetooth-Strecke (nicht belegt). Rückkontrolle und
+HomeKit-Weg sind mit der Zigbee-Steckdose entfallen.
 
 Gefunden und behoben:
 - **Doppelte Umschaltung beim Ladestart** (Agent 1.0): Das Ende der Pause wurde gemeldet, bevor der Strom zurück war;

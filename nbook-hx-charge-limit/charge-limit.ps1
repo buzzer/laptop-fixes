@@ -172,7 +172,7 @@ try {
                 $(if ($prevWant) { $prevWant } else { '?' }), $want, $cfg.MinPercent, $cfg.MaxPercent)
         }
         # Pause flag for the refresh rate fix. At the end of a pause it stays set until mains is back (the plug needs a few
-        # seconds via Node-RED/HomeKit), at most ResumeGraceSeconds. Otherwise the display would drop to 60 Hz for those
+        # seconds via Node-RED), at most ResumeGraceSeconds. Otherwise the display would drop to 60 Hz for those
         # seconds and switch back to 165 Hz right after.
         $pause = $want -eq 'off'
         if ($want -eq 'on' -and -not $b.Ac -and $old -and [bool]$old.Pause) {

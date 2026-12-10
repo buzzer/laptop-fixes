@@ -6,7 +6,7 @@ Jeder Fix liegt in einem eigenen Ordner mit README (Problem, Ursache, Installati
 | Ordner | Gerät | Problem |
 |---|---|---|
 | [nbook-hx-control](nbook-hx-control/) | Nbook HX (Platine EM_APX938_V2.0, Ryzen 9 6900HX) | Oberfläche zum Ein-/Ausschalten aller Fixes mit Statusanzeige |
-| [nbook-hx-charge-limit](nbook-hx-charge-limit/) | Nbook HX (Platine EM_APX938_V2.0, Ryzen 9 6900HX) | Keine Ladegrenze in BIOS/EC; Fix begrenzt das Laden auf 80 % über eine von Node-RED geschaltete Steckdose (Eve Energy über HomeKit: Homebridge/mqttthing, Apple TV) |
+| [nbook-hx-charge-limit](nbook-hx-charge-limit/) | Nbook HX (Platine EM_APX938_V2.0, Ryzen 9 6900HX) | Keine Ladegrenze in BIOS/EC; Fix begrenzt das Laden auf 80 % über eine von Node-RED geschaltete Steckdose (Zigbee-Steckdose über Zigbee2MQTT) |
 | [nbook-hx-ec-fan-wake](nbook-hx-ec-fan-wake/) | Nbook HX (Platine EM_APX938_V2.0, Ryzen 9 6900HX) | Lüfter regeln nach Modern Standby / Ruhezustand nicht mehr hoch (CPU bis ~100 °C) |
 | [nbook-hx-power-settings](nbook-hx-power-settings/) | Nbook HX (Platine EM_APX938_V2.0, Ryzen 9 6900HX) | Bildschirm aus schickt das System in den Modern Standby und unterbricht lange Aufgaben; Fix schaltet Modern Standby ab, Ruhezustand nur auf Akku nach 30 min |
 | [nbook-hx-refresh-rate-power](nbook-hx-refresh-rate-power/) | Nbook HX (Platine EM_APX938_V2.0, Ryzen 9 6900HX) | Bildwiederholrate springt nach Neustart/Standby zurück; Fix setzt 60 Hz auf Akku, 165 Hz am Netz |

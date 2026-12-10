@@ -1,5 +1,7 @@
 # Plan 1: Node-RED und Homebridge für die Akku-Ladegrenze
 
+> **Überholt:** Seit 10.12.2026 schaltet Node-RED eine Zigbee-Steckdose direkt, siehe [README](README.md).
+
 **Ausführung:** Claude Code unter WSL, Modell Sonnet 5.5
 **Repo:** `/mnt/c/Tools/laptop-fixes`, Branch `feature/charge-limit` (schon auf GitHub)
 **Gegenstück:** [PLAN-2-laptop.md](PLAN-2-laptop.md) (Windows-Seite, Claude Code Desktop)
