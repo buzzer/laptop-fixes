@@ -1,6 +1,6 @@
 # Nbook HX: wacht kurz nach dem Ruhezustand von selbst auf
 
-Stand 10.12.2026. **Ursache nicht belegt**, Maßnahme `UsbWake` umgesetzt, Prüfung offen.
+Stand 10.12.2026. **Ursache nicht belegt**, Mit der Maßnahme `UsbWake` in einem Test nicht mehr aufgetreten.
 
 ## Beobachtung
 Zweimal Ruhezustand per Startmenü, beide Male nach gut 70 s von selbst wieder wach:
@@ -31,10 +31,16 @@ beiden USB4-Routern und dem WLAN die Weckfunktion.
 Der USB-LAN-Treiber meldet über `MSPower_DeviceWakeEnable` nach dem Abschalten weiter `True`. `status.ps1` wertet deshalb
 zusätzlich `Device Parameters\WDF\WakeFromSleepState` aus, das zu `powercfg /devicequery wake_armed` passt.
 
-## Prüfung (offen)
-- Zweimal Ruhezustand mit allen Geräten, je mindestens 10 min: kein Aufwachen von selbst.
-- Power-Taste (mit dem Fingerabdrucksensor darin) weckt, Anmeldung per Fingerabdruck geht.
-- „Ausschalten“ stellt die Weckfunktion wieder her, danach wieder einschalten.
+## Prüfung (10.12.2026, nach einem Test abgeschlossen)
+| Test | Ergebnis |
+|---|---|
+| 1: 10.12. 18:10:17, alle Geräte angeschlossen | blieb aus, geweckt um 19:04:53 (55 min); `wake_armed`: keine Geräte |
+| Power-Taste und Anmeldung per Fingerabdruck nach dem Wecken | gehen |
+
+Nicht geprüft:
+- Ein zweiter Ruhezustand-Test. Das Aufwachen trat auch vorher nicht jedes Mal auf, ein Durchlauf ist daher nur ein
+  schwacher Beleg.
+- „Ausschalten“: ob die Weckfunktion damit zurückkommt, vor allem beim USB-LAN-Adapter (siehe oben).
 
 Wacht der Laptop trotzdem auf, löst vermutlich das Dock oder ein Hub selbst das Wecken aus. Dann als Nächstes:
 Ruhezustand mit abgezogenem Dock.
