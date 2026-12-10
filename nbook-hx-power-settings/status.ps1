@@ -48,6 +48,23 @@ Row 'Energie sparen nach (Stabilitaet)' (Get-PowerValue 'SUB_SLEEP' 'STANDBYIDLE
 Row 'Deckel zuklappen (2=Ruhezustand)' (Get-PowerValue 'SUB_BUTTONS' 'LIDACTION') 'Netz=2 Akku=2'
 Row 'Power-Taste (2=Ruhezustand)' (Get-PowerValue 'SUB_BUTTONS' 'PBUTTONACTION') 'Netz=2 Akku=2'
 
+# Devices that must not wake the system; same list as in apply.ps1. Devices that are not plugged in get no line.
+$noWake = [ordered]@{
+    'USB-LAN-Adapter'    = '^USB\\VID_0BDA&PID_8153\\'
+    'Fingerabdruckleser' = '^USB\\VID_2808&PID_C652\\'
+    'Touchpad'           = '^HID\\PNP0C50&Col01\\'
+    'USB4-Router'        = '^USB4\\ROOT_DEVICE_ROUTER&VID_1022&PID_162[EF]\\'
+}
+Head '== Wecken aus dem Ruhezustand =='
+$wake = @(Get-CimInstance -Namespace root\wmi -ClassName MSPower_DeviceWakeEnable)
+$wakeCount = 0
+foreach ($label in $noWake.Keys) {
+    foreach ($d in @($wake | Where-Object { $_.InstanceName -match $noWake[$label] })) {
+        $wakeCount++
+        Row "Wecken: $label" $(if ($d.Enable) { 'an' } else { 'aus' }) 'aus' 'UsbWake'
+    }
+}
+
 Emit ''; Emit '== Verfuegbare Standbyzustaende (powercfg /a) =='
 # Language independent: the first block lists the available states, until the first empty line
 $a = & powercfg /a
@@ -88,6 +105,7 @@ Add-Measure 'HibernateIdle' $true (Get-Revert 'HibernateIdle' { param($v) Test-T
     HibernateAcMinutes = [int][math]::Round($hibTarget.ac / 60); HibernateDcMinutes = [int][math]::Round($hibTarget.dc / 60) }
 Add-Measure 'EnergySaver' $true (Get-Revert 'EnergySaver' { param($v) $null -ne $v -and $v.dc -ne $esTarget.dc }) @{
     EnergySaverDcPercent = [int]$esTarget.dc }
+Add-Measure 'UsbWake' ($wakeCount -gt 0) (Get-Revert 'UsbWake' { param($v) @($v.PSObject.Properties | Where-Object { $_.Value }).Count -gt 0 }) @{}
 
 $principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
 [pscustomobject]@{
