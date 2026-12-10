@@ -45,6 +45,13 @@ Row 'Sollwerte' "Netz=$ac Akku=$dc Hz" "Netz=$ac Akku=$dc Hz" 'RefreshRate'
 Add-Type -AssemblyName System.Windows.Forms
 $line = [string][System.Windows.Forms.SystemInformation]::PowerStatus.PowerLineStatus
 $source = switch ($line) { 'Online' { 'Netz' } 'Offline' { 'Akku' } default { 'unbekannt' } }
+# Pause of the charge limit (..\nbook-hx-charge-limit) counts as mains, as in refresh-rate-power.ps1.
+if ($source -eq 'Akku') {
+    try {
+        $cl = Get-Content 'C:\ProgramData\NbookHxChargeLimit\state.json' -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json
+        if ([bool]$cl.Pause -and (((Get-Date) - [datetime]$cl.Time).TotalSeconds -lt 120)) { $source = 'Netz' }
+    } catch { }
+}
 Row 'Stromquelle' $source $source
 
 # Only a hint: with an external monitor the adapter value may differ from the internal panel.
