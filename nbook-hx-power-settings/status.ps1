@@ -61,7 +61,11 @@ $wakeCount = 0
 foreach ($label in $noWake.Keys) {
     foreach ($d in @($wake | Where-Object { $_.InstanceName -match $noWake[$label] })) {
         $wakeCount++
-        Row "Wecken: $label" $(if ($d.Enable) { 'an' } else { 'aus' }) 'aus' 'UsbWake'
+        # The USB LAN driver keeps reporting Enable=True after the switch was turned off; the registry value that
+        # the switch writes is correct (matches powercfg /devicequery wake_armed). Not every device has it.
+        $id = $d.InstanceName -replace '_\d+$', ''
+        $wdf = (Get-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Enum\$id\Device Parameters\WDF").WakeFromSleepState
+        Row "Wecken: $label" $(if ($d.Enable -and $wdf -ne 0) { 'an' } else { 'aus' }) 'aus' 'UsbWake'
     }
 }
 
