@@ -1,5 +1,5 @@
 # Applies the Nbook HX power settings (see README.md): Modern Standby off, display timeout,
-# hibernate after idle, energy saver threshold. Idempotent; remembers the original values in
+# hibernate after idle, energy saver threshold, no wake by USB devices, touchpad and WLAN. Idempotent; remembers the original values in
 # C:\ProgramData\NbookHxPower\state.json so that uninstall.ps1 can restore them.
 # Run as administrator in Windows PowerShell 5.1:
 #   powershell -ExecutionPolicy Bypass -File .\apply.ps1                 # all measures
@@ -7,8 +7,8 @@
 #   powershell -ExecutionPolicy Bypass -File .\apply.ps1 -Measures DisplayTimeout,HibernateIdle
 [CmdletBinding(SupportsShouldProcess = $true)]
 param(
-    [ValidateSet('NoModernStandby', 'DisplayTimeout', 'HibernateIdle', 'EnergySaver')]
-    [string[]]$Measures = @('NoModernStandby', 'DisplayTimeout', 'HibernateIdle', 'EnergySaver'),
+    [ValidateSet('NoModernStandby', 'DisplayTimeout', 'HibernateIdle', 'EnergySaver', 'UsbWake')]
+    [string[]]$Measures = @('NoModernStandby', 'DisplayTimeout', 'HibernateIdle', 'EnergySaver', 'UsbWake'),
     [int]$DisplayAcMinutes = 3,
     [int]$DisplayDcMinutes = 3,
     [int]$HibernateAcMinutes = 0,     # 0 = never
@@ -64,6 +64,15 @@ function Set-Timeout([string]$key, [string]$label, [string]$sub, [string]$settin
     }
 }
 
+# Devices that must not wake the system, matched by hardware id (display names are localized and numbered).
+$noWake = [ordered]@{
+    'USB-LAN-Adapter'    = '^USB\\VID_0BDA&PID_8153\\'
+    'Fingerabdruckleser' = '^USB\\VID_2808&PID_C652\\'
+    'Touchpad'           = '^HID\\PNP0C50&Col01\\'
+    'USB4-Router'        = '^USB4\\ROOT_DEVICE_ROUTER&VID_1022&PID_162[EF]\\'
+    'WLAN'               = '^PCI\\VEN_10EC&DEV_C821&'
+}
+
 foreach ($m in $Measures) {
     Say "== $m =="
     switch ($m) {
@@ -104,6 +113,26 @@ foreach ($m in $Measures) {
             elseif ($PSCmdlet.ShouldProcess('ESBATTTHRESHOLD', "Akku $($v.dc) -> $EnergySaverDcPercent %")) {
                 Set-PowerValue 'SUB_ENERGYSAVER' 'ESBATTTHRESHOLD' $v.ac $EnergySaverDcPercent
                 Say "Energiesparmodus ab Akkustand -> $EnergySaverDcPercent % (vorher $($v.dc) %)."
+            }
+        }
+
+        'UsbWake' {
+            # Same switch as "allow this device to wake the computer" in Device Manager. The power button is not
+            # a device in this list. Devices that are not plugged in are skipped.
+            $all = @(Get-CimInstance -Namespace root\wmi -ClassName MSPower_DeviceWakeEnable)
+            foreach ($label in $noWake.Keys) {
+                $found = @($all | Where-Object { $_.InstanceName -match $noWake[$label] })
+                if (-not $found) { Say "$label nicht vorhanden, uebersprungen." }
+                foreach ($d in $found) {
+                    $id = $d.InstanceName -replace '_\d+$', ''
+                    if (-not (ConvertTo-Map $state['UsbWake']).Contains($id)) { Set-StateMap 'UsbWake' $id ([bool]$d.Enable) }
+                    Write-State   # before the change, so the original survives a later error
+                    if (-not $d.Enable) { Say "$label darf bereits nicht wecken." }
+                    elseif ($PSCmdlet.ShouldProcess($id, 'Wecken ausschalten')) {
+                        Set-CimInstance -InputObject $d -Property @{ Enable = $false }
+                        Say "$label darf nicht mehr wecken."
+                    }
+                }
             }
         }
     }

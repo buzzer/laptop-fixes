@@ -28,6 +28,11 @@ war unterbrochen, LM Studio wurde von Hand neu gestartet. Es gab keinen Crash-Du
 | `DisplayTimeout` | Bildschirm ausschalten nach (`SUB_VIDEO/VIDEOIDLE`) | Netz 3 min, Akku 3 min | Netz 3 min, Akku 3 min (`-DisplayAcMinutes`/`-DisplayDcMinutes`) |
 | `HibernateIdle` | Ruhezustand nach (`SUB_SLEEP/HIBERNATEIDLE`) | Netz 180 min, Akku `0x7fffffff`* | **Netz nie**, **Akku 30 min** (`-HibernateAcMinutes`/`-HibernateDcMinutes`) |
 | `EnergySaver` | Energiesparmodus ab Akkustand (`SUB_ENERGYSAVER/ESBATTTHRESHOLD`, nur Akku-Wert) | Akku 100 % (= immer)** | **Akku 73 %** (`-EnergySaverDcPercent`, 0 = nie, 100 = immer) |
+| `UsbWake` | Wecken aus dem Ruhezustand durch Geräte (`MSPower_DeviceWakeEnable`, wie im Geräte-Manager) | USB-LAN-Adapter, Fingerabdruckleser, Touchpad, 2 × USB4-Router, WLAN durften wecken*** | **dürfen nicht wecken**, die Power-Taste weckt weiterhin |
+
+\*\*\* Hintergrund: [../nbook-hx-stability/analysis/USB-Aufwachen.md](../nbook-hx-stability/analysis/USB-Aufwachen.md). Die
+Geräte werden über die Hardware-ID gefunden, nicht angesteckte übersprungen. Steckt ein Gerät später an einem anderen
+Anschluss, kann Windows es neu anlegen; dann zeigt `status.ps1` wieder „an“ und die Maßnahme muss erneut eingeschaltet werden.
 
 \* Gelesen nach dem Neustart mit `PlatformAoAcOverride = 0`. Der Wert vor dem Abschalten von Modern Standby wurde nicht erfasst.
 

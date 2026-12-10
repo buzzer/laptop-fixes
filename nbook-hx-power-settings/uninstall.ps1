@@ -5,8 +5,8 @@
 #   powershell -ExecutionPolicy Bypass -File .\uninstall.ps1 -RemoveState    # also delete the state folder
 [CmdletBinding(SupportsShouldProcess = $true)]
 param(
-    [ValidateSet('NoModernStandby', 'DisplayTimeout', 'HibernateIdle', 'EnergySaver')]
-    [string[]]$Measures = @('NoModernStandby', 'DisplayTimeout', 'HibernateIdle', 'EnergySaver'),
+    [ValidateSet('NoModernStandby', 'DisplayTimeout', 'HibernateIdle', 'EnergySaver', 'UsbWake')]
+    [string[]]$Measures = @('NoModernStandby', 'DisplayTimeout', 'HibernateIdle', 'EnergySaver', 'UsbWake'),
     [switch]$RemoveState
 )
 $ErrorActionPreference = 'Stop'
@@ -57,6 +57,20 @@ foreach ($m in $Measures) {
         'EnergySaver' {
             if ((Has 'EnergySaver') -and $s.EnergySaver) {
                 if ($PSCmdlet.ShouldProcess('ESBATTTHRESHOLD', "Netz=$($s.EnergySaver.ac) Akku=$($s.EnergySaver.dc)")) { Set-PowerValue 'SUB_ENERGYSAVER' 'ESBATTTHRESHOLD' $s.EnergySaver.ac $s.EnergySaver.dc; Say "Energiesparmodus ab Akkustand zurueckgesetzt ($($s.EnergySaver.dc) %)." }
+            }
+        }
+        'UsbWake' {
+            if ((Has 'UsbWake') -and $s.UsbWake) {
+                $all = @(Get-CimInstance -Namespace root\wmi -ClassName MSPower_DeviceWakeEnable)
+                foreach ($p in $s.UsbWake.PSObject.Properties) {
+                    if (-not $p.Value) { continue }   # could not wake before either
+                    $d = $all | Where-Object { ($_.InstanceName -replace '_\d+$', '') -eq $p.Name } | Select-Object -First 1
+                    if (-not $d) { Say "Nicht angeschlossen, bleibt ohne Wecken: $($p.Name) (angesteckt erneut ausschalten)." }
+                    elseif ($PSCmdlet.ShouldProcess($p.Name, 'Wecken einschalten')) {
+                        Set-CimInstance -InputObject $d -Property @{ Enable = $true }
+                        Say "Darf wieder wecken: $($p.Name)"
+                    }
+                }
             }
         }
     }

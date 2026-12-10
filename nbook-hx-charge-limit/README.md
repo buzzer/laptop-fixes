@@ -168,7 +168,8 @@ Gefunden und behoben:
   das Display ging kurz auf 60 Hz. Ab 1.1 gilt die Pause bis zum Netzstrom.
 - **Helligkeit in der Pause** 100 → 70 %: Energiesparmodus „immer“, siehe oben.
 - **Ruhezustand als Test 6 ungeeignet:** Der Laptop wachte nach etwa 70 s wieder auf (Quelle „USB Root Hub“, auch schon am
-  09.12. vor der Ladegrenze). Weckquellen sind u. a. der USB-LAN-Adapter und die Maus; das ist unabhängig von diesem Fix.
+  09.12. vor der Ladegrenze). Das ist unabhängig von diesem Fix. Mit abgeschalteten Weckquellen (`UsbWake`) blieb er später in einem Test 55 min
+  im Ruhezustand, siehe [USB-Aufwachen](../nbook-hx-stability/analysis/USB-Aufwachen.md).
 
 Beobachtet: Unter Last dauerte Laden 75 → 80 % etwa 5 min, die Pause 80 → 75 % etwa 8 min, also ein Schaltvorgang alle
 6–7 min. Mit 80/70 halbiert sich das ungefähr.
