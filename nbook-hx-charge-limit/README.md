@@ -61,7 +61,17 @@ Ein eigener Tab „Nbook HX Ladegrenze“:
 - **Retained:** Der Broker merkt sich das letzte Soll. Nach einem Neustart von Homebridge steht der Schalter sofort wieder richtig.
 - **Handbedienung:** Node-RED regelt allein. Schaltet jemand „Nbook laden“ von Hand um, sendet Node-RED nach 3 s wieder das Soll.
   Nach einem Neustart von Node-RED greift das erst, wenn der Agent oder der Watchdog ein Soll gesetzt hat.
-  Wer die Eve selbst umschaltet, ändert den Schalter nicht; das korrigiert Node-RED nicht.
+  Wer die Eve selbst umschaltet, ändert den Schalter nicht; das merkt Node-RED erst an `ac` (Rückkontrolle).
+- **Rückkontrolle** („Nachschalten“): Jede Meldung enthält `want` und `ac`. Passt `ac` beim selben Soll mindestens 45 s
+  nicht dazu, sendet Node-RED das Gegenteil des Solls und 5 s später das Soll (beides retained, QoS 1). Der Schalter
+  ändert sich dadurch wirklich, und die Automation läuft erneut. Höchstens ein Versuch alle 50 s, nach 5 Versuchen alle
+  5 min (z. B. von Hand abgesteckter Laptop). Das Gegenteil wird nicht als Soll gespeichert. Jeder Versuch und die
+  Rückkehr stehen als Warnung im Debug-Fenster. Der Watchdog hat keine Rückkontrolle, weil ein stummer Laptop kein
+  `ac` meldet.
+  - **Anlass (10.12.2026):** Abschalten um 11:27:50 bei 80 %, die Eve folgte erst 11:40:28 (Akku bis 88 %). Einschalten
+    um 12:50:06 bei 75 %, die Eve folgte erst 12:59:40 (Akku bis 64 %). Normal sind 3–5 s. Das erneute Senden alle
+    5 min ändert den Wert des Schalters nicht und startet die Automation daher nicht. Ursache ist vermutlich die
+    Bluetooth-Strecke zur Eve (nicht belegt).
 - **Watchdog** (jede Minute): Kommt `WATCHDOG_MIN` Minuten (Standard 10) keine Meldung, ist der Laptop aus, im
   Ruhezustand oder unterwegs. Dann gilt `WATCHDOG_ACTION`:
   - `off` (Standard): kein Laden auf 100 % im ausgeschalteten Zustand. Beim nächsten Start schaltet der Agent die
