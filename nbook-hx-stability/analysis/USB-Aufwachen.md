@@ -25,8 +25,11 @@ Zweimal Ruhezustand per Startmenü, beide Male nach gut 70 s von selbst wieder w
 
 ## Entscheidung
 Keine Einzeltests (Wunsch: ohne Test). Nur die Power-Taste soll wecken. `UsbWake` in
-[../../nbook-hx-power-settings](../../nbook-hx-power-settings/) nimmt USB-LAN-Adapter, Fingerabdruckleser, Touchpad und
-beiden USB4-Routern die Weckfunktion. Das WLAN bleibt unverändert (PCIe, nicht USB).
+[../../nbook-hx-power-settings](../../nbook-hx-power-settings/) nimmt USB-LAN-Adapter, Fingerabdruckleser, Touchpad,
+beiden USB4-Routern und dem WLAN die Weckfunktion.
+
+Der USB-LAN-Treiber meldet über `MSPower_DeviceWakeEnable` nach dem Abschalten weiter `True`. `status.ps1` wertet deshalb
+zusätzlich `Device Parameters\WDF\WakeFromSleepState` aus, das zu `powercfg /devicequery wake_armed` passt.
 
 ## Prüfung (offen)
 - Zweimal Ruhezustand mit allen Geräten, je mindestens 10 min: kein Aufwachen von selbst.

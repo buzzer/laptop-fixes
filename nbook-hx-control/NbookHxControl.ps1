@@ -142,8 +142,8 @@ $global:App.Catalog = @(
     New-Def 'Energie' 'EnergySaver' 'Energiesparmodus ab Akkustand' "$pw\apply.ps1" '-Measures EnergySaver' "$pw\uninstall.ps1" '-Measures EnergySaver' $false $false `
         'Akkustand, ab dem Windows den Energiesparmodus einschaltet (dunkleres Display, gedrosselt). Unter der unteren Ladegrenze halten, sonst greift er in jeder Ladepause (0 = nie, 100 = immer auf Akku).' `
         @((New-Param 'EnergySaverDcPercent' 'Akku %' 'pct' '73'))
-    New-Def 'Energie' 'UsbWake' 'Aufwachen durch USB-Geräte und Touchpad aus' "$pw\apply.ps1" '-Measures UsbWake' "$pw\uninstall.ps1" '-Measures UsbWake' $false $false `
-        'USB-LAN-Adapter, Fingerabdruckleser, Touchpad und USB4-Router wecken den Laptop nicht mehr aus dem Ruhezustand. Die Power-Taste weckt weiterhin.'
+    New-Def 'Energie' 'UsbWake' 'Aufwachen durch Geräte aus (nur Power-Taste)' "$pw\apply.ps1" '-Measures UsbWake' "$pw\uninstall.ps1" '-Measures UsbWake' $false $false `
+        'USB-LAN-Adapter, Fingerabdruckleser, Touchpad, USB4-Router und WLAN wecken den Laptop nicht mehr aus dem Ruhezustand. Die Power-Taste weckt weiterhin.'
     New-StabilityDef 'Stabilität' 'CrashDump' 'Kernel-Speicherabbild' $true $false 'Kernel-Abbild statt Minidump, lesbar mit WinDbg.'
     New-StabilityDef 'Stabilität' 'AmdUpdateTasks' 'AMD-Update-Aufgaben aus' $false $false 'Verhindert, dass AMD-Update-Aufgaben neuere Chipsatz- oder GPU-Treiber nachinstallieren.'
     New-StabilityDef 'Stabilität' 'GpioDriver' 'AMD-GPIO-Treiber 2.2.0.136 behalten' $true $false `

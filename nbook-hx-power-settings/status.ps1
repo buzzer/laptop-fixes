@@ -54,6 +54,7 @@ $noWake = [ordered]@{
     'Fingerabdruckleser' = '^USB\\VID_2808&PID_C652\\'
     'Touchpad'           = '^HID\\PNP0C50&Col01\\'
     'USB4-Router'        = '^USB4\\ROOT_DEVICE_ROUTER&VID_1022&PID_162[EF]\\'
+    'WLAN'               = '^PCI\\VEN_10EC&DEV_C821&'
 }
 Head '== Wecken aus dem Ruhezustand =='
 $wake = @(Get-CimInstance -Namespace root\wmi -ClassName MSPower_DeviceWakeEnable)

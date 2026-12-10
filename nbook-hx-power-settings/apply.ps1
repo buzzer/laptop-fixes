@@ -1,5 +1,5 @@
 # Applies the Nbook HX power settings (see README.md): Modern Standby off, display timeout,
-# hibernate after idle, energy saver threshold, no wake by USB devices and touchpad. Idempotent; remembers the original values in
+# hibernate after idle, energy saver threshold, no wake by USB devices, touchpad and WLAN. Idempotent; remembers the original values in
 # C:\ProgramData\NbookHxPower\state.json so that uninstall.ps1 can restore them.
 # Run as administrator in Windows PowerShell 5.1:
 #   powershell -ExecutionPolicy Bypass -File .\apply.ps1                 # all measures
@@ -70,6 +70,7 @@ $noWake = [ordered]@{
     'Fingerabdruckleser' = '^USB\\VID_2808&PID_C652\\'
     'Touchpad'           = '^HID\\PNP0C50&Col01\\'
     'USB4-Router'        = '^USB4\\ROOT_DEVICE_ROUTER&VID_1022&PID_162[EF]\\'
+    'WLAN'               = '^PCI\\VEN_10EC&DEV_C821&'
 }
 
 foreach ($m in $Measures) {
