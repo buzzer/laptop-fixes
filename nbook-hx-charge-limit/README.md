@@ -148,6 +148,21 @@ Gerät am Schreibtisch, Eve Energy über Homebridge/mqttthing und Apple TV, Gren
 | 7 Neustart | Agent 10:18:02 aktiv (48 s nach dem Start, vor der Anmeldung), `? -> on`, 10:18:07 Netz |
 | Unterwegs, Backoff, Grenze anheben | Simulation mit vorgespieltem Akku und lokalem Endpunkt: keine Anfragen außerhalb des Heimnetzes, Wiederholung nach Backoff, angehobene Grenze beendet die Pause sofort |
 
+### Rückkontrolle (10.12.2026, nachmittags)
+| Test | Ergebnis |
+|---|---|
+| Logik offline | Tests im Repo `SmartHome` (`tests/charge-limit.test.js`): unter/über 45 s, Abstand der Versuche, Wechsel auf 5 min, Sollwechsel während des Impulses |
+| Einschalten | Eve beim Laden von Hand aus (13:09:21): 1 Versuch, Netz nach 78 s zurück |
+| Abschalten | Eve in der Pause über das Apple TV ein (13:58:07, Bluetooth am iPhone aus): 1 Versuch, nach 91 s wieder aus |
+| Normalbetrieb | Einschalten bei 75 % (6 s) und Abschalten bei 80 % (3 s) ohne Impuls |
+
+**Nicht geholfen** hat die Rückkontrolle bei einem echten Ausfall: Ab 13:21:09 folgte die Eve dem Abschalten nicht,
+auch nicht nach 10 Versuchen (Akku bis 95 %). Erst das Schalten von Hand um 13:55 beendete ihn (die Eve reagierte
+sofort). Die Ursache ist offen.
+
+Das Abschalten lässt sich nur testen, solange der Akku noch bei mindestens der oberen Grenze steht: Darunter wertet der
+Agent Netzstrom als Laden und wechselt selbst auf `on`.
+
 Gefunden und behoben:
 - **Doppelte Umschaltung beim Ladestart** (Agent 1.0): Das Ende der Pause wurde gemeldet, bevor der Strom zurück war;
   das Display ging kurz auf 60 Hz. Ab 1.1 gilt die Pause bis zum Netzstrom.
