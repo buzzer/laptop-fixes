@@ -61,7 +61,17 @@ Ein eigener Tab „Nbook HX Ladegrenze“:
 - **Retained:** Der Broker merkt sich das letzte Soll. Nach einem Neustart von Homebridge steht der Schalter sofort wieder richtig.
 - **Handbedienung:** Node-RED regelt allein. Schaltet jemand „Nbook laden“ von Hand um, sendet Node-RED nach 3 s wieder das Soll.
   Nach einem Neustart von Node-RED greift das erst, wenn der Agent oder der Watchdog ein Soll gesetzt hat.
-  Wer die Eve selbst umschaltet, ändert den Schalter nicht; das korrigiert Node-RED nicht.
+  Wer die Eve selbst umschaltet, ändert den Schalter nicht; das merkt Node-RED erst an `ac` (Rückkontrolle).
+- **Rückkontrolle** („Nachschalten“): Jede Meldung enthält `want` und `ac`. Passt `ac` beim selben Soll mindestens 45 s
+  nicht dazu, sendet Node-RED das Gegenteil des Solls und 5 s später das Soll (beides retained, QoS 1). Der Schalter
+  ändert sich dadurch wirklich, und die Automation läuft erneut. Höchstens ein Versuch alle 50 s, nach 5 Versuchen alle
+  5 min (z. B. von Hand abgesteckter Laptop). Das Gegenteil wird nicht als Soll gespeichert. Jeder Versuch und die
+  Rückkehr stehen als Warnung im Debug-Fenster. Der Watchdog hat keine Rückkontrolle, weil ein stummer Laptop kein
+  `ac` meldet.
+  - **Anlass (10.12.2026):** Abschalten um 11:27:50 bei 80 %, die Eve folgte erst 11:40:28 (Akku bis 88 %). Einschalten
+    um 12:50:06 bei 75 %, die Eve folgte erst 12:59:40 (Akku bis 64 %). Normal sind 3–5 s. Das erneute Senden alle
+    5 min ändert den Wert des Schalters nicht und startet die Automation daher nicht. Ursache ist vermutlich die
+    Bluetooth-Strecke zur Eve (nicht belegt).
 - **Watchdog** (jede Minute): Kommt `WATCHDOG_MIN` Minuten (Standard 10) keine Meldung, ist der Laptop aus, im
   Ruhezustand oder unterwegs. Dann gilt `WATCHDOG_ACTION`:
   - `off` (Standard): kein Laden auf 100 % im ausgeschalteten Zustand. Beim nächsten Start schaltet der Agent die
@@ -137,6 +147,21 @@ Gerät am Schreibtisch, Eve Energy über Homebridge/mqttthing und Apple TV, Gren
 | 6 Watchdog | Laptop 10:08 aus, Eve ca. 10:16–10:17 aus (10 min nach dem letzten Heartbeat), Start 10:17:14 auf Akku |
 | 7 Neustart | Agent 10:18:02 aktiv (48 s nach dem Start, vor der Anmeldung), `? -> on`, 10:18:07 Netz |
 | Unterwegs, Backoff, Grenze anheben | Simulation mit vorgespieltem Akku und lokalem Endpunkt: keine Anfragen außerhalb des Heimnetzes, Wiederholung nach Backoff, angehobene Grenze beendet die Pause sofort |
+
+### Rückkontrolle (10.12.2026, nachmittags)
+| Test | Ergebnis |
+|---|---|
+| Logik offline | Tests im Repo `SmartHome` (`tests/charge-limit.test.js`): unter/über 45 s, Abstand der Versuche, Wechsel auf 5 min, Sollwechsel während des Impulses |
+| Einschalten | Eve beim Laden von Hand aus (13:09:21): 1 Versuch, Netz nach 78 s zurück |
+| Abschalten | Eve in der Pause über das Apple TV ein (13:58:07, Bluetooth am iPhone aus): 1 Versuch, nach 91 s wieder aus |
+| Normalbetrieb | Einschalten bei 75 % (6 s) und Abschalten bei 80 % (3 s) ohne Impuls |
+
+**Nicht geholfen** hat die Rückkontrolle bei einem echten Ausfall: Ab 13:21:09 folgte die Eve dem Abschalten nicht,
+auch nicht nach 10 Versuchen (Akku bis 95 %). Erst das Schalten von Hand um 13:55 beendete ihn (die Eve reagierte
+sofort). Die Ursache ist offen.
+
+Das Abschalten lässt sich nur testen, solange der Akku noch bei mindestens der oberen Grenze steht: Darunter wertet der
+Agent Netzstrom als Laden und wechselt selbst auf `on`.
 
 Gefunden und behoben:
 - **Doppelte Umschaltung beim Ladestart** (Agent 1.0): Das Ende der Pause wurde gemeldet, bevor der Strom zurück war;
