@@ -138,6 +138,9 @@ HomeKit-Weg sind mit der Zigbee-Steckdose entfallen.
 Gefunden und behoben:
 - **Doppelte Umschaltung beim Ladestart** (Agent 1.0): Das Ende der Pause wurde gemeldet, bevor der Strom zurück war;
   das Display ging kurz auf 60 Hz. Ab 1.1 gilt die Pause bis zum Netzstrom.
+- **Agent beendete sich beim Schreiben von `state.json`** (Agent 1.2, 10.12.2026 20:27): Hält ein Leser die Datei gerade
+  offen, scheitert das Ersetzen („Eine Datei kann nicht erstellt werden …“), und der Agent endete. Die Aufgabe startete ihn
+  nicht neu; er musste von Hand gestartet werden. Ab 1.3 versucht er es fünfmal und läuft sonst weiter.
 - **Helligkeit in der Pause** 100 → 70 %: Energiesparmodus „immer“, siehe oben.
 - **Ruhezustand als Test 6 ungeeignet:** Der Laptop wachte nach etwa 70 s wieder auf (Quelle „USB Root Hub“, auch schon am
   09.12. vor der Ladegrenze). Das ist unabhängig von diesem Fix. Mit abgeschalteten Weckquellen (`UsbWake`) blieb er später in einem Test 55 min

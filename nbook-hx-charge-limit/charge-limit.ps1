@@ -25,7 +25,7 @@ param(
     [switch]$DryRun     # decide and log, but send nothing
 )
 $ErrorActionPreference = 'Stop'
-$AgentVersion = '1.2'
+$AgentVersion = '1.3'
 $dir = Split-Path -Parent $ConfigPath
 $logFile = Join-Path $dir 'charge-limit.log'
 $stateFile = Join-Path $dir 'state.json'
@@ -34,7 +34,8 @@ New-Item -ItemType Directory -Force $dir | Out-Null
 function Write-Log([string]$m) {
     if ((Test-Path $logFile) -and (Get-Item $logFile).Length -gt 512KB) { Move-Item $logFile "$logFile.old" -Force }
     $line = "{0:yyyy-MM-dd HH:mm:ss}  {1}" -f (Get-Date), $m
-    Add-Content -Path $logFile -Value $line -Encoding UTF8
+    # a reader may hold the file for a moment: losing a log line must not end the agent
+    try { Add-Content -Path $logFile -Value $line -Encoding UTF8 -ErrorAction Stop } catch { }
     $line
 }
 
@@ -105,8 +106,21 @@ function Read-State {
 function Write-State($s) {
     # write to a temp file first: status.ps1 and the refresh rate fix read it at any time
     $tmp = "$stateFile.tmp"
-    $s | ConvertTo-Json -Compress | Set-Content -Path $tmp -Encoding UTF8
-    Move-Item $tmp $stateFile -Force
+    $json = $s | ConvertTo-Json -Compress
+    # Move-Item fails while a reader holds the file: try again, and give up for this round instead of ending the agent
+    for ($try = 1; $try -le 5; $try++) {
+        try {
+            Set-Content -Path $tmp -Value $json -Encoding UTF8 -ErrorAction Stop
+            Move-Item $tmp $stateFile -Force -ErrorAction Stop
+            $script:stateError = ''
+            return
+        } catch {
+            $err = $_.Exception.Message
+            Start-Sleep -Milliseconds 200
+        }
+    }
+    # logged once until a write succeeds again
+    if ($script:stateError -ne $err) { $script:stateError = $err; Write-Log "state.json nicht geschrieben: $err" }
 }
 
 # The refresh rate fix treats "paused by the charge limit" like mains. When the pause flag changes without a change of
