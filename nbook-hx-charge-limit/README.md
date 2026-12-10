@@ -35,9 +35,26 @@ charge-limit.ps1 (SYSTEM)  --POST /nbook-hx/charge {percent, ac, want, ...}-->  
 - Ist Node-RED nicht erreichbar (unterwegs), steht das einmal im Log und der Laptop lädt normal.
 
 ### Node-RED ([`node-red-flow.json`](node-red-flow.json))
+Node-RED schaltet die Steckdose (Eve Energy) nicht selbst, sondern über einen virtuellen HomeKit-Schalter:
+
+```
+Laptop-Agent --HTTPS POST /nbook-hx/charge--> Node-RED --MQTT (retained)--> Homebridge/mqttthing "Nbook laden"
+                                                  ^                                    |
+                                                  +----- MQTT set (Handbedienung) -----+--> Apple Home (Apple TV) --> Eve Energy
+```
+
+| Topic | Richtung | Inhalt |
+|---|---|---|
+| `nbook-hx/charge/plug` | Node-RED → Homebridge | Soll `on`/`off`, retained, QoS 1 (`getOn`) |
+| `nbook-hx/charge/plug/set` | Homebridge → Node-RED | Handbedienung in der Home-App (`setOn`) |
+
 Ein eigener Tab „Nbook HX Ladegrenze“:
-- `POST /nbook-hx/charge`: prüft den Token (Header `X-Nbook-Token`), schaltet die Steckdose bei einer Änderung und
-  zusätzlich alle 5 min, falls sie jemand von Hand umgeschaltet hat. Antwort `{ok, plug}`.
+- `POST /nbook-hx/charge`: prüft den Token (Header `X-Nbook-Token`), sendet das Soll bei einer Änderung und zusätzlich
+  alle 5 min. Antwort `{ok, plug}`.
+- **Retained:** Der Broker merkt sich das letzte Soll. Nach einem Neustart von Homebridge steht der Schalter sofort wieder richtig.
+- **Handbedienung:** Node-RED regelt allein. Schaltet jemand „Nbook laden“ von Hand um, sendet Node-RED nach 3 s wieder das Soll.
+  Nach einem Neustart von Node-RED greift das erst, wenn der Agent oder der Watchdog ein Soll gesetzt hat.
+  Wer die Eve selbst umschaltet, ändert den Schalter nicht; das korrigiert Node-RED nicht.
 - **Watchdog** (jede Minute): Kommt `WATCHDOG_MIN` Minuten (Standard 10) keine Meldung, ist der Laptop aus, im
   Ruhezustand oder unterwegs. Dann gilt `WATCHDOG_ACTION`:
   - `off` (Standard): kein Laden auf 100 % im ausgeschalteten Zustand. Beim nächsten Start schaltet der Agent die
@@ -48,18 +65,25 @@ Ein eigener Tab „Nbook HX Ladegrenze“:
 
 ## Einrichtung
 
-### 1. Node-RED
-1. Menü → Import → `node-red-flow.json` → Deploy noch **nicht** drücken.
-2. Doppelklick auf den Tab „Nbook HX Ladegrenze“ → *Environment Variables* setzen:
+### 1. Node-RED, Homebridge und Apple Home
+1. **Node-RED:** Menü → Import → `node-red-flow.json`. In einem der beiden MQTT-Knoten den vorhandenen Broker wählen (in der
+   Vorlage steht der Platzhalter `BROKER_ID`), beim anderen denselben. Doppelklick auf den Tab → *Environment Variables* →
+   `TOKEN` = der Token, den `install.ps1` ausgibt (leer = keine Prüfung). Deploy.
+2. **Homebridge** (Plugin `homebridge-mqttthing`): Accessory ergänzen, Anmeldung am Broker wie bei den anderen, dann neu starten.
+   ```json
+   { "accessory": "mqttthing", "type": "switch", "name": "Nbook laden", "url": "mqtt://192.168.66.99:1883",
+     "topics": { "getOn": "nbook-hx/charge/plug", "setOn": "nbook-hx/charge/plug/set" },
+     "onValue": "on", "offValue": "off" }
+   ```
+3. **Home-App**, zwei Automationen (das Apple TV führt sie aus): Tab *Automation* → *+* → *Ein Gerät wird gesteuert* →
+   „Nbook laden“ → *Wird eingeschaltet* → Eve Energy wählen → *Einschalten*. Die zweite genauso mit *Wird ausgeschaltet* →
+   *Ausschalten*.
+4. **Adresse für den Laptop:** `https://nr.home.rockel.cc/nbook-hx/charge` (HTTPS-Proxy Caddy vor Node-RED). Node-RED spricht auf
+   Port 1880 nur HTTPS mit selbstsigniertem Zertifikat, und die Firewall des Servers lässt den Laptop dort nicht durch.
+   Eine Freigabe ist nicht nötig. Beim ersten Installieren die Adresse mit `-NodeRedUrl` angeben (siehe unten).
 
-   | Variable | Shelly Plus/Gen2/Gen3 | Shelly Gen1 (Plug S) | Tasmota |
-   |---|---|---|---|
-   | `PLUG_ON_URL` | `http://<ip>/rpc/Switch.Set?id=0&on=true` | `http://<ip>/relay/0?turn=on` | `http://<ip>/cm?cmnd=Power%20On` |
-   | `PLUG_OFF_URL` | `http://<ip>/rpc/Switch.Set?id=0&on=false` | `http://<ip>/relay/0?turn=off` | `http://<ip>/cm?cmnd=Power%20Off` |
-
-   `TOKEN` = der Token, den `install.ps1` ausgibt. Andere Steckdosen (Home Assistant, MQTT, Zigbee) lassen sich anbinden,
-   indem man den Knoten „Steckdose schalten“ ersetzt; die Nachricht trägt `msg.want = "on" | "off"`.
-3. Deploy. Der Port von Node-RED (Standard 1880) muss vom Laptop aus erreichbar sein.
+Statt HomeKit geht auch eine Steckdose mit HTTP-API (Shelly, Tasmota): dafür die Knoten „MQTT-Nachricht“ und „Soll an HomeKit“
+durch einen HTTP-Aufruf ersetzen; die Nachricht trägt `msg.want = "on" | "off"`.
 
 ### 2. Laptop (als Administrator)
 Am einfachsten in **Nbook HX Control**: Gruppe „Akku-Ladegrenze“ → Grenzen eintragen → „Einschalten“.
