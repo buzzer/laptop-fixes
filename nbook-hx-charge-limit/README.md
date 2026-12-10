@@ -20,8 +20,8 @@ Node-RED schaltet die Steckdose:
 Der Akku pendelt so zwischen 75 und 80 %. Diese kleinen Ladezyklen schonen ihn deutlich mehr als dauerhaft 100 %.
 
 ```
-charge-limit.ps1 (SYSTEM)  --POST /nbook-hx/charge {percent, ac, want, ...}-->  Node-RED  --HTTP-->  Steckdose
-       alle 20 s prüfen, bei Änderung sofort, sonst jede Minute als Heartbeat         Watchdog: ohne Heartbeat -> aus
+charge-limit.ps1 (SYSTEM)  --HTTPS POST /nbook-hx/charge {percent, ac, want, ...}-->  Node-RED  --MQTT/HomeKit-->  Eve Energy
+       alle 20 s prüfen, bei Änderung sofort, sonst jede Minute als Heartbeat             Watchdog: ohne Heartbeat -> aus
 ```
 
 ### Agent ([`charge-limit.ps1`](charge-limit.ps1))
@@ -80,7 +80,7 @@ Ein eigener Tab „Nbook HX Ladegrenze“:
    *Ausschalten*.
 4. **Adresse für den Laptop:** `https://nr.home.rockel.cc/nbook-hx/charge` (HTTPS-Proxy Caddy vor Node-RED). Node-RED spricht auf
    Port 1880 nur HTTPS mit selbstsigniertem Zertifikat, und die Firewall des Servers lässt den Laptop dort nicht durch.
-   Eine Freigabe ist nicht nötig. Beim ersten Installieren die Adresse mit `-NodeRedUrl` angeben (siehe unten).
+   Eine Freigabe ist nicht nötig. `install.ps1` verwendet diese Adresse als Standard.
 
 Statt HomeKit geht auch eine Steckdose mit HTTP-API (Shelly, Tasmota): dafür die Knoten „MQTT-Nachricht“ und „Soll an HomeKit“
 durch einen HTTP-Aufruf ersetzen; die Nachricht trägt `msg.want = "on" | "off"`.
@@ -89,9 +89,9 @@ durch einen HTTP-Aufruf ersetzen; die Nachricht trägt `msg.want = "on" | "off"`
 Am einfachsten in **Nbook HX Control**: Gruppe „Akku-Ladegrenze“ → Grenzen eintragen → „Einschalten“.
 Der Token steht danach im Tab „Protokoll“. Oder direkt:
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\install.ps1                                   # 80/75 %, Node-RED 192.168.66.99:1880
+powershell -ExecutionPolicy Bypass -File .\install.ps1                                   # 80/75 %, https://nr.home.rockel.cc/nbook-hx/charge
 powershell -ExecutionPolicy Bypass -File .\install.ps1 -MaxPercent 85 -MinPercent 80     # andere Grenzen, Token bleibt
-powershell -ExecutionPolicy Bypass -File .\install.ps1 -NodeRedUrl http://192.168.66.99:1880/nbook-hx/charge
+powershell -ExecutionPolicy Bypass -File .\install.ps1 -NodeRedUrl https://nr.home.rockel.cc/nbook-hx/charge   # Adresse ändern
 powershell -ExecutionPolicy Bypass -File .\install.ps1 -Token none                       # ohne Token
 ```
 Erneutes Ausführen (in der App: „Übernehmen“) ändert die Grenzen, URL und Token bleiben erhalten.

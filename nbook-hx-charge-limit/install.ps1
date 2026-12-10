@@ -4,7 +4,7 @@
 param(
     [int]$MaxPercent = 80,       # plug off at this level (100 = no limit)
     [int]$MinPercent = 75,       # plug on again at this level
-    [string]$NodeRedUrl,         # default: value of the existing config, else http://192.168.66.99:1880/nbook-hx/charge
+    [string]$NodeRedUrl,         # default: value of the existing config, else https://nr.home.rockel.cc/nbook-hx/charge
     [string]$Token               # shared secret for Node-RED (header X-Nbook-Token); default: keep or generate; 'none' = without
 )
 $ErrorActionPreference = 'Stop'
@@ -19,7 +19,7 @@ if ($MinPercent -lt 20 -or $MinPercent -ge $MaxPercent) { throw 'MinPercent muss
 
 $old = $null
 if (Test-Path $cfgFile) { try { $old = Get-Content $cfgFile -Raw -Encoding UTF8 | ConvertFrom-Json } catch { } }
-if (-not $NodeRedUrl) { $NodeRedUrl = if ($old -and $old.NodeRedUrl) { [string]$old.NodeRedUrl } else { 'http://192.168.66.99:1880/nbook-hx/charge' } }
+if (-not $NodeRedUrl) { $NodeRedUrl = if ($old -and $old.NodeRedUrl) { [string]$old.NodeRedUrl } else { 'https://nr.home.rockel.cc/nbook-hx/charge' } }
 if ($NodeRedUrl -notmatch '^https?://') { throw "NodeRedUrl muss mit http:// oder https:// beginnen: $NodeRedUrl" }
 $newToken = $false
 if ($Token -eq 'none') { $Token = '' }

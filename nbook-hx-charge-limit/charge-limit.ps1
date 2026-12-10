@@ -21,7 +21,7 @@ param(
     [switch]$DryRun     # decide and log, but send nothing
 )
 $ErrorActionPreference = 'Stop'
-$AgentVersion = '1.0'
+$AgentVersion = '1.1'
 $dir = Split-Path -Parent $ConfigPath
 $logFile = Join-Path $dir 'charge-limit.log'
 $stateFile = Join-Path $dir 'state.json'
@@ -106,6 +106,7 @@ try {
     $lastError = ''
     $plugReported = ''
     $lastCfgError = ''
+    $resumeSince = $null     # end of a pause requested, mains not back yet
     Write-Log "Agent $AgentVersion gestartet (PID $PID$(if ($DryRun) { ', DryRun' }))"
 
     while ($true) {
@@ -132,12 +133,22 @@ try {
             Write-Log ("{0} %, {1}{2}: Steckdose {3} -> {4} (Grenzen {5}/{6} %)" -f $b.Percent, $src, $(if ($b.Charging) { ', laedt' } else { '' }),
                 $(if ($prevWant) { $prevWant } else { '?' }), $want, $cfg.MinPercent, $cfg.MaxPercent)
         }
-        $pauseChanged = $old -and ([bool]$old.Pause -ne ($want -eq 'off'))
+        # Pause flag for the refresh rate fix. At the end of a pause it stays set until mains is back (the plug needs a few
+        # seconds via Node-RED/HomeKit), at most ResumeGraceSeconds. Otherwise the display would drop to 60 Hz for those
+        # seconds and switch back to 165 Hz right after.
+        $pause = $want -eq 'off'
+        if ($want -eq 'on' -and -not $b.Ac -and $old -and [bool]$old.Pause) {
+            if (-not $resumeSince) { $resumeSince = Get-Date }
+            if (((Get-Date) - $resumeSince).TotalSeconds -lt 120) { $pause = $true }
+            else { Write-Log 'Kein Netzstrom 2 min nach Ende der Ladepause (abgesteckt oder Steckdose nicht geschaltet)' }
+        }
+        if ($b.Ac -or $want -eq 'off') { $resumeSince = $null }
+        $pauseChanged = $old -and ([bool]$old.Pause -ne $pause)
 
         # Write the pause flag before the plug switches: the refresh rate fix reads it on the power source event.
         $state = [ordered]@{
             Time = (Get-Date).ToString('o'); Percent = $b.Percent; Ac = $b.Ac; Charging = $b.Charging
-            Want = $want; Pause = ($want -eq 'off'); MaxPercent = $cfg.MaxPercent; MinPercent = $cfg.MinPercent
+            Want = $want; Pause = $pause; MaxPercent = $cfg.MaxPercent; MinPercent = $cfg.MinPercent
             NodeRedUrl = $cfg.NodeRedUrl; LastSend = $(if ($lastSend -gt [datetime]::MinValue) { $lastSend.ToString('o') } else { '' })
             LastSendOk = $sendOk; LastError = $lastError; PlugReported = $plugReported; Agent = $AgentVersion; Pid = $PID
         }
@@ -170,7 +181,8 @@ try {
             Write-Log "DryRun: wuerde '$want' an $($cfg.NodeRedUrl) senden"; $sentWant = $want
         }
 
-        if ($pauseChanged) { Invoke-RefreshRateCheck }
+        # On mains the power source event (Kernel-Power 105) starts the check anyway and at the right moment.
+        if ($pauseChanged -and -not $b.Ac) { Invoke-RefreshRateCheck }
         $prevWant = $want
         $old = [pscustomobject]$state
         if ($Once) { break }
