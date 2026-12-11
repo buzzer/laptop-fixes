@@ -258,3 +258,13 @@
 - `RequestDuration_ms = 0`, die angebliche Wartezeit entspricht in 25 von 34 Fällen der Zeit seit dem letzten Aufwachen (bis 20,6 h). Die übrigen haben unplausible Bearbeitungszeiten (bis 19,8 h). Keine echten SSD-Hänger.
 - APST ist laut NVMe Get Features 0x0C wirklich aus. WHEA-PCIe-Fehler betreffen den WLAN-Port 0:2.2, nicht die SSD (0:2.4).
 - Details: [SSD-Haenger.md](SSD-Haenger.md).
+
+## 10.12.2026: Audio-Abstürze und Bluescreen 0x7E beim Herunterfahren
+- Ausgangslage: seit 10 Tagen ohne echten Neustart, **KB5135566** wartete seit 09.12. 15:55 auf den Neustart.
+- 09:48–09:51 zweimal kurz nacheinander Standby und Aufwachen (Taste/Deckel).
+- 09:51–09:57: 15 Programmabstürze (13× `msrdc.exe`, 1× Explorer, 1× Windows Terminal), alle in **`wdmaud.drv`** 10.0.26100.9818, Ausnahme 0x80000004, Offset 0x7001. Nach dem Update ist Version .9949 installiert.
+- 10:02 Neustart durch den Benutzer, 10:04:44 beim Herunterfahren **Bluescreen 0x7E** (0xC0000005).
+- Minidump ausgewertet, Kernel-Symbole passten (10.0.26100.9974): `Ntfs!NtfsFlushVolumeMultiThreadFcbWalkerWorker` → `NtfsFlushVolumeFlushSingleFcb` → `NtfsTeardownStructures` → `nt!ObfDereferenceObject`. Dort Lesezugriff über einen ungültigen Zeiger (`rcx = 0440000685da04f1`). Kein Fremdtreiber im Stack, der Verursacher ist **nicht bestimmbar**.
+- 11.12.: `chkdsk C: /scan` ohne Probleme, 0 KB in fehlerhaften Sektoren.
+- Bewertung (nicht belegt): einmaliger Fehler durch Windows oder einen Treiber im Zusammenhang mit dem halb eingespielten Update. Bis zur Prüfung am 11.12. keine weiteren Abstürze oder Bluescreens seit 10.12. 10:20.
+- Bei Wiederholung: `C:\Windows\MEMORY.DMP` sichern und auswerten.
