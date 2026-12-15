@@ -120,7 +120,7 @@ Den Tab in Node-RED danach von Hand löschen.
 
 ## Test (10.12.2026)
 Diese Tests liefen noch mit einer Eve Energy (Bluetooth), die Node-RED über einen HomeKit-Schalter in Homebridge und
-Automationen in Apple Home schaltete. Der Umbau auf die Zigbee-Steckdose ist hier noch nicht getestet.
+Automationen in Apple Home schaltete. Zum Umbau auf die Zigbee-Steckdose siehe „Test mit der Zigbee-Steckdose“ weiter unten.
 Gerät am Schreibtisch, Grenzen 80/75 %.
 
 | Test | Ergebnis |
@@ -153,6 +153,24 @@ Gefunden und behoben:
 
 Beobachtet: Unter Last dauerte Laden 75 → 80 % etwa 5 min, die Pause 80 → 75 % etwa 8 min, also ein Schaltvorgang alle
 6–7 min. Mit 80/70 halbiert sich das ungefähr.
+
+## Test mit der Zigbee-Steckdose (Stand 15.12.2026)
+Zigbee-Steckdose über Zigbee2MQTT und der Flow aus diesem Ordner, Grenzen 80/75 %, Agent 1.3.
+
+| Test | Ergebnis |
+|---|---|
+| Schalten an beiden Schwellen | am Gerät mehrfach geprüft: Die Steckdose schaltet bei 80 % aus (Ladepause) und bei 75 % wieder an |
+| Verbindung zu Node-RED | `Node-RED erreichbar`, Steckdose laut Node-RED im Soll |
+
+Nicht erfasst: Zeitangaben und die Reaktionszeit der Steckdose. Das Log mit den Schaltvorgängen ging beim Aus- und
+Wiedereinschalten verloren (siehe unten). Ebenso wurden Watchdog, Start nach Neustart und Handbedienung (Tests 5–7 oben,
+dort mit der Eve) mit der Zigbee-Steckdose nicht dokumentiert.
+
+Gefunden und behoben:
+- **403 von Node-RED nach „Ausschalten“ und „Einschalten“ in Nbook HX Control:** `uninstall.ps1` löschte den ganzen Ordner
+  samt `config.json` und damit den Token. `install.ps1` erzeugte danach einen neuen, der nicht zu `TOKEN` in Node-RED
+  passte. Jetzt bleibt `config.json` stehen (`-RemoveConfig` löscht sie mit). Das Log und die übrigen Dateien werden beim
+  Entfernen weiterhin gelöscht.
 
 ## Risiken und Grenzen
 - Steckt man den Laptop während einer Ladepause von Hand ab, hält er das bis zur unteren Grenze für eine Pause
