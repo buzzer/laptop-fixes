@@ -1,6 +1,8 @@
 ﻿# Removes the charge limit (scheduled task \NbookHxChargeLimit\Agent and C:\ProgramData\NbookHxChargeLimit).
 # Run as administrator. Tells Node-RED once more to switch the plug on, so the laptop is not left without mains.
-param([switch]$KeepPlugState)
+# config.json (Node-RED URL, token, limits) stays: the token must match TOKEN in Node-RED, and a new install would
+# otherwise generate a different one. -RemoveConfig deletes the whole folder including the token.
+param([switch]$KeepPlugState, [switch]$RemoveConfig)
 $taskPath = '\NbookHxChargeLimit\'
 $dst = 'C:\ProgramData\NbookHxChargeLimit'
 Get-ScheduledTask -TaskPath $taskPath -ErrorAction SilentlyContinue | ForEach-Object {
@@ -22,5 +24,7 @@ if (-not $KeepPlugState) {
     } catch { "Node-RED nicht erreicht ($($_.Exception.Message)); Steckdose ggf. von Hand einschalten" }
 }
 
-Remove-Item $dst -Recurse -Force -ErrorAction SilentlyContinue
-"Ladegrenze entfernt (Aufgaben: $(@(Get-ScheduledTask -TaskPath $taskPath -ErrorAction SilentlyContinue).Count), Ordner vorhanden: $(Test-Path $dst))"
+if ($RemoveConfig) { Remove-Item $dst -Recurse -Force -ErrorAction SilentlyContinue }
+else { Get-ChildItem $dst -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -ne 'config.json' } | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue }
+"Ladegrenze entfernt (Aufgaben: $(@(Get-ScheduledTask -TaskPath $taskPath -ErrorAction SilentlyContinue).Count), Konfiguration mit Token behalten: $(Test-Path (Join-Path $dst 'config.json')))"
+if (Test-Path (Join-Path $dst 'config.json')) { 'Ein erneutes install.ps1 verwendet denselben Token. Ganz loeschen: uninstall.ps1 -RemoveConfig' }
