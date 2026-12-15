@@ -115,7 +115,8 @@ $t = Get-ScheduledTask -TaskPath $taskPath -TaskName $taskName
 "Grenzen: Steckdose aus bei $MaxPercent %, an bei $MinPercent %$(if ($MaxPercent -ge 100) { ' (keine Grenze, Steckdose bleibt an)' })"
 "Node-RED: $NodeRedUrl$(if ($HomeNetwork) { " (nur im Heimnetz $HomeNetwork)" } else { ' (immer)' })"
 if ($newToken) { "Neuer Token fuer Node-RED (Umgebungsvariable TOKEN im Flow): $Token" }
-elseif ($Token) { "Token: unveraendert (steht in $cfgFile, nur fuer Administratoren lesbar)" }
+elseif ($Token -and $PSBoundParameters.ContainsKey('Token')) { "Token: aus -Token uebernommen (steht in $cfgFile, nur fuer Administratoren lesbar)" }
+elseif ($Token) { "Token: unveraendert aus der bestehenden Konfiguration (steht in $cfgFile, nur fuer Administratoren lesbar)" }
 else { 'Token: keiner (Node-RED prueft nichts)' }
 "Ordner: $dst"
 $log = Join-Path $dst 'charge-limit.log'

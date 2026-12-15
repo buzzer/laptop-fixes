@@ -97,8 +97,13 @@ Prüfen: `status.ps1` (Aufgabe, Agent, Node-RED, Akkustand, letzte Logzeilen); o
 
 ### Entfernen (als Administrator)
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\uninstall.ps1    # meldet Node-RED vorher "Steckdose an"
+powershell -ExecutionPolicy Bypass -File .\uninstall.ps1                 # meldet Node-RED vorher "Steckdose an"
+powershell -ExecutionPolicy Bypass -File .\uninstall.ps1 -RemoveConfig   # löscht zusätzlich config.json mit dem Token
 ```
+`uninstall.ps1` lässt `config.json` stehen. Der Token muss zu `TOKEN` in Node-RED passen, und ein neues `install.ps1`
+würde sonst einen anderen erzeugen (dann antwortet Node-RED mit 403). So bleibt der Token auch beim Aus- und
+Wiedereinschalten in Nbook HX Control erhalten. Nach `-RemoveConfig` zeigt `install.ps1` einen neuen Token an, der in
+Node-RED eingetragen werden muss, oder man gibt ihn mit `-Token` vor.
 Den Tab in Node-RED danach von Hand löschen.
 
 ## Zusammenspiel mit den anderen Fixes
