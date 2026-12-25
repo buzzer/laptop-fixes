@@ -24,6 +24,7 @@
 | ~~SSD hängt > 30 s~~ | Storport 557 „IO took more than 30000 ms“ / 554 mehrfach | **Überholt (29.11.):** `RequestDuration_ms = 0`, die angebliche Wartezeit entspricht in 25 von 34 Fällen exakt der Zeit seit dem Aufwachen (bis 20,6 h) → Messartefakt nach Ruhezustand/Standby, kein SSD-Hänger. SMART und Kurztest fehlerfrei. Details: [analysis/SSD-Haenger.md](analysis/SSD-Haenger.md) |
 | Einfrieren 28.11. 19:35 | Dienste hängen, Registrierungs-Schreibfehler (Kernel-General 6), NTFS 55, 4 min nach einem harten Reset | Ursache offen, wahrscheinlich Folge des harten Resets. `chkdsk C: /scan` am 11.12. ohne Probleme |
 | Lüfterregelung nach dem Aufwachen | EC friert Lüfterkurve ein | siehe [../nbook-hx-ec-fan-wake](../nbook-hx-ec-fan-wake/) |
+| **Einfrieren beim Anschließen eines USB-C-Hubs mit externem Monitor** | 25.12.: Live-Abbild **0x193 VIDEO_DXGKRNL_LIVEDUMP** (Grund 0x810), danach harter Neustart. Nach dem Neustart läuft der Hub normal | GPU hängt auch beim Wechsel der Anzeigekonfiguration, nicht nur unter Rechenlast. Hub/Monitor nur bei ausgeschaltetem oder schlafendem Rechner anschließen. Details: [analysis/USB-C-Hub.md](analysis/USB-C-Hub.md) |
 | WLAN hängt nach dem Aufwachen | 04.12.: NDIS-Watchdog 0x15E (Miniport-OID hängt), ~1 min ohne Netz; Wi-Fi-Direct-Adapter scheitert beim Aufwachen (NDIS 10317); korrigierte PCIe-Fehler am WLAN-Port (WHEA 17) | Treiberproblem des Realtek 8821CE beim Aufwachen, kein Absturz. Wi-Fi Direct deaktiviert. Details: [analysis/WLAN.md](analysis/WLAN.md) |
 | Audio-Abstürze und Bluescreen 0x7E | 10.12.: 15 Programmabstürze in `wdmaud.drv` nach zweimaligem Aufwachen, danach 0x7E beim Herunterfahren (NTFS leert ein Volume, ungültiger Zeiger). KB5135566 wartete auf den Neustart | Bisher einmalig, Verursacher nicht bestimmbar; vermutlich Folge des halb eingespielten Updates (nicht belegt) |
 
@@ -108,7 +109,9 @@ powershell -ExecutionPolicy Bypass -File .\uninstall.ps1 -RemoveState    # zusä
 7. Diagnosewerkzeuge bei Bedarf: `winget install Microsoft.WinDbg`, `winget install smartmontools.smartmontools`,
    HWiNFO64 (Sensoren mit Logging in CSV).
 8. LM Studio: GPU-Schichten auf 0 (siehe Workaround).
-9. Optional: „Microsoft Wi-Fi Direct Virtual Adapter“ im Geräte-Manager deaktivieren, wenn Hotspot/Miracast nicht gebraucht werden
+9. USB-C-Hub bzw. externen Monitor nicht im laufenden Betrieb anschließen, sondern vor dem Start oder im Ruhezustand
+   (siehe [analysis/USB-C-Hub.md](analysis/USB-C-Hub.md)).
+10. Optional: „Microsoft Wi-Fi Direct Virtual Adapter“ im Geräte-Manager deaktivieren, wenn Hotspot/Miracast nicht gebraucht werden
    (siehe [analysis/WLAN.md](analysis/WLAN.md)).
 
 ## Analysewerkzeuge (`analysis/tools`)
