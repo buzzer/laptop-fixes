@@ -55,8 +55,9 @@ Damit gab es im ganzen Zeitraum keinen einzigen Absturz. Mit GPU-Schichten ist e
 ### Getestet und verworfen
 | Ansatz | Ergebnis |
 |---|---|
-| Grafiktreiber 26.8.1 (älter) und 26.10.1 WHQL | GPU-Hänger/Resets mit beiden Versionen → jetzt 26.10.1 |
+| Grafiktreiber 26.8.1 (älter) und 26.10.1 WHQL | GPU-Hänger/Resets mit beiden Versionen. Seit 28.12. 26.12.1 WHQL |
 | Chipsatz 8.09.28.1124 → 8.08.12.551 | Installation von 8.09 scheiterte dreimal am MicroPEP-Teil (Fehler 1308). 8.08.12.551 sauber, Abstürze blieben |
+| Chipsatz 8.11.26.148 (28.12.) | Zuerst wieder Fehler 1308/1603. **Ursache:** alter MSI-Eintrag „AMD MicroPEP Driver 1.0.46.0“, dessen Quelldatei `amdmicropep.sy_` fehlt. Nach dem Entfernen des Eintrags fehlerfrei (siehe [Chipsatz-Installation](#chipsatz-installation-fehler-13081603-umgehen)) |
 | CPU-Boost aus (max. Prozessorzustand 99 %) | Absturz trotzdem, zurück auf 100 % |
 | PCIe-Verbindungszustand-Energieverwaltung und USB-Energiesparen aus | nicht gezielt getestet, auf Wunsch zurückgesetzt |
 | TDR 60 s | GPU-Hänger 0x141 trotzdem (> 60 s) |
@@ -79,7 +80,37 @@ powershell -ExecutionPolicy Bypass -File .\status.ps1            # prüfen (nur 
 > Auf dem Analysegerät wurden die Maßnahmen von Hand gesetzt, bevor es diese Skripte gab. Ein späterer `apply.ps1`-Lauf
 > speichert dort die bereits geänderten Werte als „Ausgangswerte“. Windows-Standard zum Zurücksetzen: `CrashDumpEnabled = 7`
 > (automatisch), Aufgaben aktiviert, Slate-Indikator aktiviert, `inpoutx64` Start = 2, `TdrDelay`/`TdrDdiDelay` nicht gesetzt.
-> GPIO 2.2.0.137 liegt dort nicht als Sicherung von `apply.ps1` vor, sondern kommt mit AMD Chipset 8.09.28.1124.
+> GPIO 2.2.0.137 kommt mit AMD Chipset 8.09.28.1124 und 8.11.26.148; seit 28.12. liegt sie als Sicherung von `apply.ps1` vor.
+
+## Chipsatz-Installation: Fehler 1308/1603 umgehen
+Die AMD Chipset Software 8.09.28.1124 und 8.11.26.148 brechen ab, wenn noch das alte MSI-Produkt
+**„AMD MicroPEP Driver 1.0.46.0“** (aus einer Chipsatz-Installation vom Dezember 2025) registriert ist:
+
+```
+Product: AMD MicroPEP Driver -- Error 1308.Source file not found:
+C:\AMD\Chipset_Software\Packages\IODriver\MicroPEP\MicroPEP Driver\W11x64\amdmicropep.sy_
+Product: AMD_Chipset_Drivers -- Installation operation failed.   (MSI 1603)
+```
+
+Der Installer versucht, dieses alte Produkt neu einzurichten, und sucht dafür die komprimierte Datei `amdmicropep.sy_`,
+die das neue Paket nicht mehr enthält (dort liegt nur `amdmicropep.sys`). Die Zusammenfassung
+`C:\AMD\Chipset_Software\Logs\AMD_Chipset_Software_Install_Summary.txt` zeigt dann „Fail“ für I2C, PPM, USB4 CM und GPIO,
+obwohl einzelne Gerätetreiber schon im Treiberspeicher angekommen sind.
+
+**Umgehung (als Administrator, getestet am 28.12.2026):**
+```powershell
+# 1. Alten MicroPEP-Eintrag finden und entfernen (das MicroPEP-Gerät behält seinen Treiber)
+$e = Get-ItemProperty 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*','HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*' |
+     Where-Object { $_.DisplayName -eq 'AMD MicroPEP Driver' -and $_.DisplayVersion -eq '1.0.46.0' }
+$e | Select-Object DisplayName, DisplayVersion, PSChildName     # auf dem Testgerät {C36029EB-19FF-4462-A283-03B41BE9EFA4}
+Start-Process msiexec.exe -ArgumentList "/x $($e.PSChildName) /qn /norestart" -Wait
+# 2. Neu starten (sonst bricht der Chipsatz-Installer früh ohne Meldung im Protokoll ab)
+# 3. Chipsatz-Installer im Fenster erneut starten
+```
+Ergebnis: alle Teilprodukte „completed successfully“, Eintrag „AMD_Chipset_Drivers 8.11.26.148“ erfolgreich.
+In der Zusammenfassung bleiben „Fail“ für **PPM Provisioning** (Gerät bleibt 8.0.0.53) und **AMD USB4 CM** (der
+Windows-Treiber 10.0.26100.10068 bleibt aktiv). Das MSI meldet dort Erfolg, Windows behält die vorhandenen Treiber; unkritisch.
+Danach `apply.ps1 -Measures GpioDriver,AmdUpdateTasks` und neu starten.
 
 ## Entfernen (als Administrator)
 ```powershell
@@ -91,11 +122,14 @@ powershell -ExecutionPolicy Bypass -File .\uninstall.ps1 -RemoveState    # zusä
 ## Checkliste nach einer Windows-Neuinstallation
 1. **BitLocker-Wiederherstellungsschlüssel** sichern (Microsoft-Konto oder `manage-bde -protectors -get C: -Type RecoveryPassword`)
    und getrennt vom Gerät aufbewahren. TPM-Störungen nach Abstürzen sind vorgekommen.
-2. **AMD Chipset Software 8.08.12.551** installieren
-   (`https://drivers.amd.com/drivers/AMD_Chipset_Software_8.08.12.551.exe`, Seite „Previous Versions“ für Ryzen/Athlon Mobile).
-   Der Installer im Fenster starten, nicht mit `/S` (sonst lädt der AMD Install Manager die neueste Version nach).
-3. **AMD Software Adrenalin 26.10.1 WHQL** installieren
-   (`https://drivers.amd.com/drivers/whql-amd-software-adrenalin-edition-26.10.1-win11-a.exe`).
+2. **AMD Chipset Software 8.11.26.148** installieren
+   (`https://drivers.amd.com/drivers/amd_chipset_software_8.11.26.148.exe`, Seite für Ryzen/Athlon Mobile).
+   Den Installer im Fenster starten, nicht mit `/S` (sonst lädt der AMD Install Manager die neueste Version nach).
+   Bricht er mit Fehler 1308/1603 bei MicroPEP ab: [Chipsatz-Installation](#chipsatz-installation-fehler-13081603-umgehen).
+   Danach `apply.ps1 -Measures GpioDriver` (GPIO zurück auf 2.2.0.136). Bewährte Ausweichversion: 8.08.12.551.
+3. **AMD Software Adrenalin 26.12.1 WHQL** installieren
+   (`https://drivers.amd.com/drivers/whql-amd-software-adrenalin-edition-26.12.1-win11-a.exe`, Stand 28.12.2026;
+   26.10.1 WHQL war bis dahin im Einsatz).
    In AMD Software: Einstellungen → System → Updates auf *manuell*, „Treiber & Software herunterladen“ aus,
    „AMD User Experience Program“ aus.
 4. `apply.ps1` ausführen, neu starten, `status.ps1` prüfen. Jede spätere AMD-Installation schaltet die Update-Aufgaben
