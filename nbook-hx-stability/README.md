@@ -57,7 +57,7 @@ Damit gab es im ganzen Zeitraum keinen einzigen Absturz. Mit GPU-Schichten ist e
 |---|---|
 | Grafiktreiber 26.8.1 (älter) und 26.10.1 WHQL | GPU-Hänger/Resets mit beiden Versionen. Seit 28.12. 26.12.1 WHQL |
 | Chipsatz 8.09.28.1124 → 8.08.12.551 | Installation von 8.09 scheiterte dreimal am MicroPEP-Teil (Fehler 1308). 8.08.12.551 sauber, Abstürze blieben |
-| Chipsatz 8.11.26.148 (28.12.) | Zuerst wieder Fehler 1308/1603. **Ursache:** alter MSI-Eintrag „AMD MicroPEP Driver 1.0.46.0“, dessen Quelldatei `amdmicropep.sy_` fehlt. Nach dem Entfernen des Eintrags fehlerfrei (siehe [Chipsatz-Installation](#chipsatz-installation-fehler-13081603-umgehen)) |
+| Chipsatz 8.11.26.148 (28.12.) | Zuerst wieder Fehler 1308/1603. **Ursache:** alter MSI-Eintrag „AMD MicroPEP Driver 1.0.46.0“, dessen Quelldatei `amdmicropep.sy_` fehlt. Nach dem Entfernen des Eintrags ohne 1308/1603, PPM einzeln nachinstalliert (siehe [Chipsatz-Installation](#chipsatz-installation-fehler-13081603-umgehen)) |
 | CPU-Boost aus (max. Prozessorzustand 99 %) | Absturz trotzdem, zurück auf 100 % |
 | PCIe-Verbindungszustand-Energieverwaltung und USB-Energiesparen aus | nicht gezielt getestet, auf Wunsch zurückgesetzt |
 | TDR 60 s | GPU-Hänger 0x141 trotzdem (> 60 s) |
@@ -108,9 +108,35 @@ Start-Process msiexec.exe -ArgumentList "/x $($e.PSChildName) /qn /norestart" -W
 # 3. Chipsatz-Installer im Fenster erneut starten
 ```
 Ergebnis: alle Teilprodukte „completed successfully“, Eintrag „AMD_Chipset_Drivers 8.11.26.148“ erfolgreich.
-In der Zusammenfassung bleiben „Fail“ für **PPM Provisioning** (Gerät bleibt 8.0.0.53) und **AMD USB4 CM** (der
-Windows-Treiber 10.0.26100.10068 bleibt aktiv). Das MSI meldet dort Erfolg, Windows behält die vorhandenen Treiber; unkritisch.
+In der Zusammenfassung bleiben „Fail“ für **PPM Provisioning** und **AMD USB4 CM**, obwohl das MSI dort Erfolg meldet
+(siehe die beiden nächsten Abschnitte).
 Danach `apply.ps1 -Measures GpioDriver,AmdUpdateTasks` und neu starten.
+
+### „Fail“ bei PPM Provisioning: Treiber einzeln installieren
+Der Installer kopiert `AmdPpkgEvents.man` nicht von `Packages` nach `Binaries`. Windows bricht den Treiberimport deshalb ab
+(`setupapi.dev.log`, Fehler 2), und das Gerät „AMD Provisioning Packages“ (`ACPI\AMDI0052`) bleibt bei 8.0.0.53:
+
+```
+!!!  cpy: Failed to copy file 'C:\AMD\Chipset_Software\Binaries\PPM Provisioning File Driver\W11x64\AmdPpkgEvents.man' ...
+!!!  dvs: Failed to import driver packages under '...\AmdPpkg.inf'. Error = 0x00000002
+```
+
+Wahrscheinliche Ursache: Das registrierte MSI 8.0.0.59 und das neue 8.0.0.66 haben denselben ProductCode
+`{3665A5DE-D07C-46D7-9207-713E8E9FEF32}`. Windows Installer richtet das alte Produkt neu ein, statt es zu aktualisieren, und lässt
+die neue Datei aus.
+
+**Umgehung (als Administrator, getestet am 30.12.2026):** aus dem vollständigen Ordner `Packages` installieren.
+```powershell
+pnputil /add-driver "C:\AMD\Chipset_Software\Packages\IODriver\PPMPF\PPM Provisioning File Driver\W11x64\AmdPpkg.inf" /install
+```
+Ergebnis: Gerät läuft mit **8.0.0.66** ohne Fehler, kein Neustart nötig. Ältere Versionen bleiben im Treiberspeicher (Rückweg über
+Geräte-Manager → Treiber aktualisieren → aus einer Liste auswählen). Der Treiber liefert nur Energieprofile für Prozessor und NVMe,
+eine Wirkung auf die Abstürze ist nicht zu erwarten.
+
+### „Fail“ bei AMD USB4 CM: nicht erzwingen
+Die USB4-Host-Router (`PCI\VEN_1022&DEV_162E` und `DEV_162F`) melden als erste Hardware-ID `PCI\USB4_MS_CM` und laufen fehlerfrei mit dem
+Microsoft-Treiber (`usb4hostrouter.inf`). Das setupapi-Protokoll zeigt keinen Installationsversuch von `amdusb4cm.inf`. Das „Fail“ ist
+daher sehr wahrscheinlich harmlos (Bestätigung von AMD steht aus). Den AMD-Treiber nicht von Hand installieren, das könnte USB-C stören.
 
 ## Entfernen (als Administrator)
 ```powershell
@@ -126,6 +152,7 @@ powershell -ExecutionPolicy Bypass -File .\uninstall.ps1 -RemoveState    # zusä
    (`https://drivers.amd.com/drivers/amd_chipset_software_8.11.26.148.exe`, Seite für Ryzen/Athlon Mobile).
    Den Installer im Fenster starten, nicht mit `/S` (sonst lädt der AMD Install Manager die neueste Version nach).
    Bricht er mit Fehler 1308/1603 bei MicroPEP ab: [Chipsatz-Installation](#chipsatz-installation-fehler-13081603-umgehen).
+   Meldet die Zusammenfassung „Fail“ bei PPM: [PPM einzeln installieren](#fail-bei-ppm-provisioning-treiber-einzeln-installieren).
    Danach `apply.ps1 -Measures GpioDriver` (GPIO zurück auf 2.2.0.136). Bewährte Ausweichversion: 8.08.12.551.
 3. **AMD Software Adrenalin 26.12.1 WHQL** installieren
    (`https://drivers.amd.com/drivers/whql-amd-software-adrenalin-edition-26.12.1-win11-a.exe`, Stand 28.12.2026;
